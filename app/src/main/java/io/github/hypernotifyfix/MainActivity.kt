@@ -54,6 +54,8 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.hypernotifyfix.core.AppContainer
+import io.github.hypernotifyfix.core.adb.PairingPhase
+import io.github.hypernotifyfix.core.shell.ShellBackend
 import io.github.hypernotifyfix.core.AppLanguage
 import io.github.hypernotifyfix.core.I18n
 import io.github.hypernotifyfix.core.model.OptimizationSession
@@ -109,7 +111,7 @@ private fun HyperNotifyApp(vm: MainViewModel, toolkit: ToolkitViewModel, contain
     BackHandler(enabled = showGuide) { showGuide = false }
     val snackbarHostState = remember { SnackbarHostState() }
     // Autostart/battery/WRITE_SETTINGS are changed in system screens; re-read when the user comes back.
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refreshSetupState(); toolkit.refreshLocal() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refreshSetupState(); vm.onResumeShell(); toolkit.refreshLocal() }
     LaunchedEffect(state.message) {
         state.message?.let { message -> snackbarHostState.showSnackbar(message); vm.clearMessage() }
     }
@@ -208,7 +210,7 @@ private fun HomeScreen(state: UiState, vm: MainViewModel, onSelectApps: () -> Un
             }
         }
     }
-    item { ShizukuStatusCard(state, vm::requestShizuku) }
+    item { ShizukuStatusCard(state, vm) }
     item { FcmStatusCard(state, vm::checkFcm, vm::reconnectFcm) }
     state.device?.let { device -> item { DeviceCard(device.model, device.manufacturer, device.sdk, device.hyperOsVersion, device.romRegion, device.securityPatch) } }
     item {
@@ -249,22 +251,69 @@ private fun HomeScreen(state: UiState, vm: MainViewModel, onSelectApps: () -> Un
 }
 
 @Composable
-private fun ShizukuStatusCard(state: UiState, requestPermission: () -> Unit) {
+private fun ShizukuStatusCard(state: UiState, vm: MainViewModel) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val connected = state.uid == 2000
     val color = if (connected) Mint else Amber
+    val pairing = state.pairing.phase in setOf(PairingPhase.SEARCHING, PairingPhase.FOUND, PairingPhase.PAIRING)
+    var forget by rememberSaveable { mutableStateOf(false) }
+    val openWirelessDebugging = {
+        val fragment = Bundle().apply { putString(":settings:fragment_args_key", "toggle_adb_wireless") }
+        val intent = android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+            .putExtra(":settings:fragment_args_key", "toggle_adb_wireless").putExtra(":settings:show_fragment_args", fragment)
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(intent) }
+        Unit
+    }
+    // Pairing needs the notification (code entry) and, on Android 16/17, local-network access for mDNS.
+    val permissions = buildList {
+        if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+        if (Build.VERSION.SDK_INT >= 37) add("android.permission.ACCESS_LOCAL_NETWORK")
+        else if (Build.VERSION.SDK_INT >= 36) add(Manifest.permission.NEARBY_WIFI_DEVICES)
+    }
+    val askPermissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { vm.startPairing(); openWirelessDebugging() }
+    val startPairing = { if (permissions.isEmpty()) { vm.startPairing(); openWirelessDebugging() } else askPermissions.launch(permissions.toTypedArray()) }
     ElevatedCard(colors = CardDefaults.elevatedCardColors(containerColor = Color.White), elevation = CardDefaults.elevatedCardElevation(2.dp)) {
-        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Surface(color = color.copy(alpha = .12f), shape = RoundedCornerShape(14.dp)) {
-                Icon(if (connected) Icons.Filled.VerifiedUser else Icons.Outlined.AdminPanelSettings, null, Modifier.padding(11.dp).size(26.dp), tint = color)
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Surface(color = color.copy(alpha = .12f), shape = RoundedCornerShape(14.dp)) {
+                    Icon(if (connected) Icons.Filled.VerifiedUser else Icons.Outlined.AdminPanelSettings, null, Modifier.padding(11.dp).size(26.dp), tint = color)
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(when (state.shellBackend) { ShellBackend.BUILT_IN -> t("Quyền shell · tích hợp", "Shell access · built-in"); ShellBackend.SHIZUKU -> t("Quyền shell · Shizuku", "Shell access · Shizuku"); null -> t("Quyền shell", "Shell access") }, fontWeight = FontWeight.SemiBold)
+                    Text(if (connected && state.shellBackend == null) t("Đã kết nối quyền shell (UID 2000)", "Connected with shell access (UID 2000)") else state.shizuku, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                }
+                if (connected) Icon(Icons.Filled.CheckCircle, t("Đã kết nối", "Connected"), tint = Mint)
             }
-            Column(Modifier.weight(1f)) {
-                Text("Shizuku", fontWeight = FontWeight.SemiBold)
-                Text(if (connected) t("Đã kết nối quyền shell (UID 2000)", "Connected with shell access (UID 2000)") else state.shizuku, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (pairing || state.pairing.phase == PairingPhase.FAILED) Surface(color = Indigo.copy(alpha = .07f), shape = RoundedCornerShape(12.dp)) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(when (state.pairing.phase) {
+                        PairingPhase.SEARCHING -> t("Đang chờ: trong Gỡ lỗi không dây, chọn «Ghép nối thiết bị bằng mã ghép nối».", "Waiting: in Wireless debugging, tap \"Pair device with pairing code\".")
+                        PairingPhase.FOUND -> t("Đã thấy mã. Kéo thanh thông báo xuống, bấm «Nhập mã» và gõ 6 số.", "Found it. Pull down the notification, tap \"Enter code\" and type the 6 digits.")
+                        PairingPhase.PAIRING -> t("Đang ghép đôi…", "Pairing…")
+                        else -> t("Ghép đôi chưa xong", "Pairing did not finish")
+                    }, style = MaterialTheme.typography.bodySmall)
+                    state.pairing.message?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = Color(0xFFD14343)) }
+                }
             }
-            if (!connected) FilledTonalButton(onClick = requestPermission, contentPadding = PaddingValues(horizontal = 14.dp)) { Text(t("Kết nối", "Connection")) }
-            else Icon(Icons.Filled.CheckCircle, t("Đã kết nối", "Connected"), tint = Mint)
+            if (!connected && state.adbSupported) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                when {
+                    pairing -> OutlinedButton(vm::cancelPairing, Modifier.weight(1f)) { Text(t("Huỷ ghép đôi", "Cancel pairing")) }
+                    state.adbPaired && !state.adbWireless -> Button(openWirelessDebugging, Modifier.weight(1f)) { Text(t("Bật Gỡ lỗi không dây", "Turn on Wireless debugging")) }
+                    state.adbPaired -> Button(startPairing, Modifier.weight(1f)) { Text(t("Ghép đôi lại", "Pair again")) }
+                    else -> Button(startPairing, Modifier.weight(1f)) { Text(t("Ghép đôi (không cần Shizuku)", "Pair (no Shizuku needed)")) }
+                }
+                FilledTonalButton(vm::requestShizuku, contentPadding = PaddingValues(horizontal = 14.dp)) { Text("Shizuku") }
+            }
+            if (!connected && !state.adbSupported) FilledTonalButton(vm::requestShizuku, Modifier.fillMaxWidth()) { Text(t("Kết nối Shizuku", "Connect Shizuku")) }
+            if (!connected && !state.adbPaired && state.adbSupported && !pairing) Text(t("Bật Tùy chọn nhà phát triển → Gỡ lỗi không dây (cần Wi-Fi). Bấm Ghép đôi, chọn «Ghép nối thiết bị bằng mã ghép nối», rồi nhập mã 6 số vào thông báo của app. Chỉ cần làm một lần.", "Turn on Developer options → Wireless debugging (needs Wi-Fi). Tap Pair, choose \"Pair device with pairing code\", then type the 6-digit code into the app's notification. Only needed once."), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (state.adbPaired) TextButton({ forget = true }, contentPadding = PaddingValues(0.dp)) { Text(t("Huỷ ghép đôi tích hợp", "Forget built-in pairing"), style = MaterialTheme.typography.labelMedium) }
         }
     }
+    if (forget) AlertDialog(onDismissRequest = { forget = false }, title = { Text(t("Huỷ ghép đôi?", "Forget pairing?")) },
+        text = { Text(t("App xoá khoá ghép đôi của mình. Để thu hồi hẳn, vào Gỡ lỗi không dây → Thiết bị đã ghép nối → HyperOS Toolkit → Xoá.", "The app deletes its pairing key. To revoke it fully, open Wireless debugging → Paired devices → HyperOS Toolkit → Forget.")) },
+        confirmButton = { Button({ forget = false; vm.forgetPairing() }) { Text(t("Huỷ ghép đôi", "Forget")) } },
+        dismissButton = { TextButton({ forget = false }) { Text(t("Giữ", "Keep")) } })
 }
 
 @Composable

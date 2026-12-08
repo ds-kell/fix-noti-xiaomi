@@ -1,0 +1,19 @@
+HyperOS Toolkit
+https://github.com/ds-kell/fix-noti-xiaomi
+
+The built-in Wireless debugging connection (app/src/main/java/io/github/hypernotifyfix/core/adb
+and app/src/main/cpp) is ported from Shizuku and Shizuku-Next:
+
+  Shizuku — Copyright RikkaApps and contributors
+  https://github.com/RikkaApps/Shizuku
+  Shizuku-Next — https://github.com/rushiranpise/Shizuku-Next
+  Licensed under the Apache License, Version 2.0
+  https://www.apache.org/licenses/LICENSE-2.0
+
+Changes from the original: package and JNI names, pairing keying material via the public
+android.net.ssl.SSLSockets API instead of hidden Conscrypt, a small DER encoder instead of
+BouncyCastle for the self-signed certificate, and shell protocol v2 for exit codes and stderr.
+This app is not Shizuku and is not affiliated with or endorsed by its authors.
+
+Native crypto: BoringSSL (https://boringssl.googlesource.com/boringssl), OpenSSL/ISC licenses,
+via io.github.vvb2060.ndk:boringssl; libc++ via org.lsposed.libcxx (Apache 2.0 with LLVM exception).

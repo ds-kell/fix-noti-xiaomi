@@ -7,6 +7,10 @@ import androidx.lifecycle.viewModelScope
 import io.github.hypernotifyfix.core.AppContainer
 import io.github.hypernotifyfix.core.helper.HelperStatus
 import io.github.hypernotifyfix.core.shell.PrivilegedCommand
+import io.github.hypernotifyfix.core.shell.ShellBackend
+import io.github.hypernotifyfix.core.adb.AdbPairingService
+import io.github.hypernotifyfix.core.adb.PairingPhase
+import io.github.hypernotifyfix.core.adb.PairingStatus
 import io.github.hypernotifyfix.core.system.AssistantGuard
 import io.github.hypernotifyfix.core.system.AurogonKeepAlive
 import io.github.hypernotifyfix.core.system.AutostartState
@@ -38,6 +42,12 @@ import java.util.UUID
 
 data class UiState(
     val loading: Boolean = true,
+    /** Which shell path is connected: the built-in Wireless debugging link or Shizuku. */
+    val shellBackend: ShellBackend? = null,
+    val adbSupported: Boolean = false,
+    val adbPaired: Boolean = false,
+    val adbWireless: Boolean = false,
+    val pairing: PairingStatus = PairingStatus(),
     val dryRun: Boolean = true,
     val advanced: Boolean = false,
     val experimental: Boolean = false,
@@ -82,7 +92,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     private val mutable = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = mutable
     private val binderReceived = Shizuku.OnBinderReceivedListener { refresh() }
-    private val binderDead = Shizuku.OnBinderDeadListener { mutable.update { it.copy(shizuku = t("Shizuku đã dừng hoặc mất kết nối", "Shizuku stopped or lost connection"), uid = null) } }
+    private val binderDead = Shizuku.OnBinderDeadListener { if (state.value.shellBackend != ShellBackend.BUILT_IN) mutable.update { it.copy(shizuku = t("Shizuku đã dừng hoặc mất kết nối", "Shizuku stopped or lost connection"), uid = null) } }
     private val permission = Shizuku.OnRequestPermissionResultListener { _, result -> mutable.update { it.copy(shizuku = if (result == PackageManager.PERMISSION_GRANTED) t("Đã cấp quyền", "Permission granted") else t("Đã từ chối quyền", "Permission denied")) }; refresh() }
 
     // Advanced options used to live only in UiState and reset to off whenever the process restarted.
@@ -91,19 +101,34 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     init {
         mutable.update { it.copy(advanced = options.getBoolean("advanced", false), experimental = options.getBoolean("experimental", false), xiaomiAutostartOps = options.getBoolean("xiaomiAutostartOps", false), networkWhitelist = options.getBoolean("networkWhitelist", false), aggressiveAppOps = options.getBoolean("aggressiveAppOps", false), aggressiveSystemProfile = options.getBoolean("aggressiveSystemProfile", false), greezerGmsLimit = options.getBoolean("greezerGmsLimit", false)) }
         Shizuku.addBinderReceivedListenerSticky(binderReceived); Shizuku.addBinderDeadListener(binderDead); Shizuku.addRequestPermissionResultListener(permission); refresh()
+        viewModelScope.launch {
+            AdbPairingService.status.collect { pairing ->
+                mutable.update { it.copy(pairing = pairing) }
+                if (pairing.phase == PairingPhase.PAIRED) { container.executor.adb.retrySoon(); refresh() }
+            }
+        }
     }
     private fun updateOptions(change: (UiState) -> UiState) {
         val s = mutable.updateAndGet(change)
         options.edit().putBoolean("advanced", s.advanced).putBoolean("experimental", s.experimental).putBoolean("xiaomiAutostartOps", s.xiaomiAutostartOps).putBoolean("networkWhitelist", s.networkWhitelist).putBoolean("aggressiveAppOps", s.aggressiveAppOps).putBoolean("aggressiveSystemProfile", s.aggressiveSystemProfile).putBoolean("greezerGmsLimit", s.greezerGmsLimit).apply()
     }
     fun refresh() = viewModelScope.launch {
-        val alive = container.executor.binderAlive(); val granted = container.executor.permissionGranted()
-        val status = when { !alive -> t("Chưa chạy — hãy khởi động Shizuku sau khi bật máy", "Not running — start Shizuku after every reboot"); !granted -> t("Cần cấp quyền", "Permission needed"); else -> t("Đã kết nối", "Connected") }
-        val uid = if (alive && granted) container.executor.effectiveUid() else null
+        val shell = container.executor
+        val backend = shell.backend()
+        val alive = shell.binderAlive(); val granted = shell.permissionGranted()
+        val status = when {
+            backend == ShellBackend.BUILT_IN -> t("Đã kết nối qua Gỡ lỗi không dây", "Connected through Wireless debugging")
+            backend == ShellBackend.SHIZUKU -> t("Đã kết nối qua Shizuku", "Connected through Shizuku")
+            shell.adb.paired() && !shell.adb.wirelessDebuggingOn() -> t("Đã ghép đôi — bật Gỡ lỗi không dây để kết nối", "Paired — turn on Wireless debugging to connect")
+            shell.adb.paired() -> t("Đã ghép đôi nhưng chưa kết nối được — thử tắt/bật lại Gỡ lỗi không dây", "Paired but not connected — try turning Wireless debugging off and on")
+            alive && !granted -> t("Shizuku cần cấp quyền", "Shizuku needs permission")
+            else -> t("Chưa có quyền shell — ghép đôi Gỡ lỗi không dây hoặc dùng Shizuku", "No shell access yet — pair Wireless debugging or use Shizuku")
+        }
+        val uid = if (backend != null) shell.effectiveUid() else null
         val device = runCatching { container.device.read() }.getOrNull()
         val maintained = container.maintenance.packages()
         // HyperOS may revoke the helper's Autostart again (e.g. after updates); heal it while Shizuku is up.
-        if (alive && granted && container.maintenance.helper.isInstalled()) container.maintenance.helper.ensureAccess(container.executor)
+        if (uid == 2000 && container.maintenance.helper.isInstalled()) container.maintenance.helper.ensureAccess(container.executor)
         // Like GMS-Protect, re-run the cheap protection pass every time the app is opened.
         if (maintained.isNotEmpty()) withContext(Dispatchers.IO) { container.maintenance.reapply("app_open") }
         if (AssistantGuard.isEnabled(container.appContext)) { AssistantGuard.repair(container.appContext, "app_open"); AssistantGuard.watch(container.appContext) }
@@ -116,10 +141,16 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             container.registry.replace(migrated)
         }
         val optimized = container.registry.packages()
-        mutable.update { it.copy(loading = false, shizuku = if (uid != null && uid != 2000) t("$status (UID không mong đợi: $uid)", "$status (unexpected UID: $uid)") else status, uid = uid, device = device, apps = container.catalog.list(), selected = if (it.selected.isEmpty()) maintained - setOf("com.google.android.gms", "com.google.android.gsf") else it.selected, history = history, optimizedPackages = optimized, alreadyOptimalPackages = container.registry.alreadyOptimal(), maintenanceCanWrite = container.maintenance.canWrite(), maintenancePackages = maintained.size, maintenanceStatus = container.maintenance.lastResult(), helperInstalled = helper.isInstalled(), helperNeedsUpdate = helper.needsUpdate(), helperStatus = helperStatus, aurogonKeepAlive = AurogonKeepAlive.isEnabled(container.appContext), assistantGuard = AssistantGuard.status(container.appContext), assistantCandidates = AssistantGuard.candidates(container.appContext), autostart = SetupState.autostart(container.appContext), batteryExempt = SetupState.batteryExempt(container.appContext)) }
+        mutable.update { it.copy(loading = false, shellBackend = backend, adbSupported = shell.adb.supported, adbPaired = shell.adb.paired(), adbWireless = shell.adb.wirelessDebuggingOn(), shizuku = if (uid != null && uid != 2000) t("$status (UID không mong đợi: $uid)", "$status (unexpected UID: $uid)") else status, uid = uid, device = device, apps = container.catalog.list(), selected = if (it.selected.isEmpty()) maintained - setOf("com.google.android.gms", "com.google.android.gsf") else it.selected, history = history, optimizedPackages = optimized, alreadyOptimalPackages = container.registry.alreadyOptimal(), maintenanceCanWrite = container.maintenance.canWrite(), maintenancePackages = maintained.size, maintenanceStatus = container.maintenance.lastResult(), helperInstalled = helper.isInstalled(), helperNeedsUpdate = helper.needsUpdate(), helperStatus = helperStatus, aurogonKeepAlive = AurogonKeepAlive.isEnabled(container.appContext), assistantGuard = AssistantGuard.status(container.appContext), assistantCandidates = AssistantGuard.candidates(container.appContext), autostart = SetupState.autostart(container.appContext), batteryExempt = SetupState.batteryExempt(container.appContext)) }
         if (state.value.fcm == null) checkFcm()
     }
     fun requestShizuku() = container.executor.requestPermission()
+    /** Starts pairing: the service waits for the pairing port while the user opens Wireless debugging. */
+    fun startPairing() = AdbPairingService.start(container.appContext)
+    fun cancelPairing() = AdbPairingService.cancel(container.appContext)
+    fun forgetPairing() = viewModelScope.launch { container.executor.adb.forget(); refresh() }
+    /** Back from Settings: Wireless debugging may have just been switched on. */
+    fun onResumeShell() { if (state.value.uid != 2000) { container.executor.adb.retrySoon(); refresh() } }
     fun select(pkg: String) = mutable.update {
         val selected = it.selected.toMutableSet().apply { if (!add(pkg)) remove(pkg) }
         val support = setOf("com.google.android.gms", "com.google.android.gsf").filter(container.catalog::isInstalled)

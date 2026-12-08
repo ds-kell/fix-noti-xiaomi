@@ -15,6 +15,7 @@ val releaseKeystore = rootProject.file("keystore.properties").takeIf { it.exists
 android {
     namespace = "io.github.hypernotifyfix"
     compileSdk = 35
+    ndkVersion = "27.0.12077973"
 
     defaultConfig {
         applicationId = "io.github.hypernotifyfix"
@@ -23,8 +24,12 @@ android {
         versionCode = 30
         versionName = "0.12.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
+        externalNativeBuild { cmake { arguments += "-DANDROID_STL=none" } }
     }
-    buildFeatures { compose = true; aidl = true; buildConfig = true }
+    // libhyperadb: Wireless debugging pairing crypto (BoringSSL SPAKE2), see app/src/main/cpp.
+    externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }
+    buildFeatures { compose = true; aidl = true; buildConfig = true; prefab = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
     lint { abortOnError = true; warningsAsErrors = false }
@@ -73,6 +78,8 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
+    implementation(libs.boringssl)
+    implementation(libs.libcxx)
     debugImplementation(libs.androidx.compose.ui.tooling)
     testImplementation(libs.junit)
 }

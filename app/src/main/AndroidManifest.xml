@@ -9,6 +9,13 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Built-in shell access: talks to this phone's own adbd (Wireless debugging) over loopback and finds its port by mDNS. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <!-- Android 16 gates local-network discovery behind NEARBY_WIFI_DEVICES, Android 17 behind ACCESS_LOCAL_NETWORK. -->
+    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" android:usesPermissionFlags="neverForLocation" tools:targetApi="33" />
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+    <uses-permission android:name="android.permission.USE_LOOPBACK_INTERFACE" />
     <!-- Declared identically by the MILLET helper so install order never matters. -->
     <permission android:name="io.github.hypernotifyfix.permission.MILLET_HELPER" android:protectionLevel="signature" />
     <uses-permission android:name="io.github.hypernotifyfix.permission.MILLET_HELPER" />
@@ -33,6 +40,9 @@
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Keeps the HyperOS Aurogon runtime allowlist refreshed for Google Play services while the screen is off." />
         </service>
         <receiver android:name=".core.system.AurogonAlarmReceiver" android:exported="false" />
+        <service android:name=".core.adb.AdbPairingService" android:exported="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Finds the Wireless debugging pairing port and takes the pairing code from a notification while the user is in Settings." />
+        </service>
         <service android:name=".core.system.AssistantGuardJobService" android:directBootAware="true" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" />
     </application>
 </manifest>

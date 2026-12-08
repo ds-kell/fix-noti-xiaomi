@@ -1,14 +1,14 @@
 package io.github.hypernotifyfix.core
 
 import android.content.Context
-import io.github.hypernotifyfix.core.shell.ShizukuExecutor
+import io.github.hypernotifyfix.core.shell.ShellAccess
 import io.github.hypernotifyfix.core.model.RiskLevel
 import io.github.hypernotifyfix.data.*
 import io.github.hypernotifyfix.domain.*
 
 class AppContainer(context: Context) {
     val appContext: Context = context.applicationContext
-    val executor = ShizukuExecutor(context)
+    val executor = ShellAccess(context)
     val catalog = AppCatalog(context)
     val device = DeviceRepository(executor)
     val sessions = SessionStore(context)

@@ -9,7 +9,7 @@ jobs:
         with: {distribution: temurin, java-version: '17', cache: gradle}
       # The default package list includes the long-removed `tools` package, which sdkmanager 16+ rejects.
       - uses: android-actions/setup-android@v3
-        with: {packages: 'platform-tools'}
+        with: {packages: 'platform-tools ndk;27.0.12077973 cmake;3.22.1'}
       - uses: gradle/actions/setup-gradle@v4
       - run: chmod +x gradlew
       # Same fixed key as local builds (from secrets), so CI APKs install over them. Without secrets: runner debug key.
@@ -20,6 +20,9 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: scripts/ci-signing-key.sh
-      - run: ./gradlew assembleDebug testDebugUnitTest lintDebug
+      - run: ./gradlew assembleDebug assembleRelease testDebugUnitTest lintDebug
       - uses: actions/upload-artifact@v4
         with: {name: HyperNotifyFix-debug, path: app/build/outputs/apk/debug/app-debug.apk}
+      # Release-signed (when secrets exist) so it installs over the published APK for device testing.
+      - uses: actions/upload-artifact@v4
+        with: {name: HyperOS-Toolkit-release, path: app/build/outputs/apk/release/app-release.apk}
