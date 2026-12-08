@@ -52,8 +52,7 @@ object AdbPairing {
                 tls.startHandshake()
                 val input = DataInputStream(tls.inputStream)
                 val output = DataOutputStream(tls.outputStream)
-                val material = SSLSockets.exportKeyingMaterial(tls, EXPORTED_KEY_LABEL, null, EXPORTED_KEY_SIZE)
-                    ?: throw AdbPairingException("no TLS keying material")
+                val material = exportKeyingMaterial(tls) ?: throw AdbPairingException("no TLS keying material")
                 val ctx = PairingNative.nativeCreate(code.toByteArray() + material)
                 if (ctx == 0L) throw AdbPairingException("SPAKE2 init failed")
                 try {
@@ -71,6 +70,15 @@ object AdbPairing {
             }
         }
     }
+
+    /** Public API from Android 12; Android 11 only has the platform Conscrypt method (may be blocked). */
+    private fun exportKeyingMaterial(socket: SSLSocket): ByteArray? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) SSLSockets.exportKeyingMaterial(socket, EXPORTED_KEY_LABEL, null, EXPORTED_KEY_SIZE)
+        else runCatching {
+            Class.forName("com.android.org.conscrypt.Conscrypt")
+                .getMethod("exportKeyingMaterial", SSLSocket::class.java, String::class.java, ByteArray::class.java, Int::class.javaPrimitiveType)
+                .invoke(null, socket, EXPORTED_KEY_LABEL, null, EXPORTED_KEY_SIZE) as ByteArray?
+        }.getOrNull()
 
     private fun writePacket(output: DataOutputStream, type: Byte, payload: ByteArray) {
         val header = ByteBuffer.allocate(6).order(ByteOrder.BIG_ENDIAN).put(HEADER_VERSION).put(type).putInt(payload.size).array()
