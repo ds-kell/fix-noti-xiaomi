@@ -45,7 +45,7 @@ class AdbExecutor(context: Context) : PrivilegedCommandExecutor {
         if (!supported || !paired() || !wirelessDebuggingOn()) return null
         if (System.currentTimeMillis() - lastFailureAt < 10_000) return null
         val opened = withContext(Dispatchers.IO) {
-            val cached = prefs.getInt(PORT, 0).takeIf(AdbMdns::isLocalPort)
+            val cached = prefs.getInt(PORT, 0).takeIf { AdbMdns.isLocalPort(it) }
             (cached?.let(::open)) ?: discoverPort()?.let(::open)
         }
         if (opened == null) lastFailureAt = System.currentTimeMillis()

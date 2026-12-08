@@ -60,7 +60,7 @@ object AdbPairing {
                     writePacket(output, TYPE_SPAKE2, PairingNative.nativeMsg(ctx))
                     val theirMsg = readPacket(input, TYPE_SPAKE2)
                     if (!PairingNative.nativeInitCipher(ctx, theirMsg)) throw AdbPairingException("wrong pairing code")
-                    val peerInfo = ByteBuffer.allocate(PEER_INFO_SIZE).put(0 /* ADB_RSA_PUB_KEY */).put(key.adbPublicKey.copyOf(PEER_INFO_SIZE - 1)).array()
+                    val peerInfo = ByteBuffer.allocate(PEER_INFO_SIZE).put(0.toByte() /* ADB_RSA_PUB_KEY */).put(key.adbPublicKey.copyOf(PEER_INFO_SIZE - 1)).array()
                     writePacket(output, TYPE_PEER_INFO, PairingNative.nativeEncrypt(ctx, peerInfo) ?: throw AdbPairingException("encrypt failed"))
                     val theirInfo = PairingNative.nativeDecrypt(ctx, readPacket(input, TYPE_PEER_INFO))
                         ?: throw AdbPairingException("wrong pairing code")
