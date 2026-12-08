@@ -32,7 +32,7 @@ private val Rose = Color(0xFFE11D48)
  * [installed] lets presets show how many of their apps are on the phone; [onPreset] selects them in the Apps tab.
  */
 @Composable
-fun ToolkitScreen(vm: ToolkitViewModel, installed: Set<String>, onPreset: (KeepAlivePreset, List<String>) -> Unit) {
+fun ToolkitScreen(vm: ToolkitViewModel, installed: Set<String>, resetBusy: Boolean, onResetAll: (turnOffDeveloperOptions: Boolean) -> Unit, onPreset: (KeepAlivePreset, List<String>) -> Unit) {
     val state by vm.state.collectAsState()
     val context = LocalContext.current
     fun open(intent: Intent) = try { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: ActivityNotFoundException) {
@@ -41,6 +41,7 @@ fun ToolkitScreen(vm: ToolkitViewModel, installed: Set<String>, onPreset: (KeepA
     var confirm by remember { mutableStateOf<Pair<Boolean, List<DebloatItem>>?>(null) }
     var picking by remember { mutableStateOf<DefaultAppRole?>(null) }
     var askBankSafe by rememberSaveable { mutableStateOf(false) }
+    var askReset by rememberSaveable { mutableStateOf(false) }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
@@ -72,6 +73,7 @@ fun ToolkitScreen(vm: ToolkitViewModel, installed: Set<String>, onPreset: (KeepA
             onShortcut = { open(vm.shortcutIntent(it)) }) }
         item { DefaultAppsCard(state, onPick = { picking = it }, onSystem = { vm.openDefaultAppsSettings(::open) }) }
         item { KeepAliveCard(installed, onPreset) }
+        item { ResetCard(state.shizukuReady, resetBusy) { askReset = true } }
         item { Spacer(Modifier.height(24.dp)) }
     }
 
@@ -121,6 +123,36 @@ fun ToolkitScreen(vm: ToolkitViewModel, installed: Set<String>, onPreset: (KeepA
         confirmButton = { Button({ askBankSafe = false; if (!vm.enableBankSafe()) open(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }) { Text(t("Tắt ngay", "Turn off now")) } },
         dismissButton = { TextButton({ askBankSafe = false }) { Text(t("Để sau", "Later")) } },
     )
+
+    if (askReset) {
+        var turnOff by rememberSaveable { mutableStateOf(true) }
+        AlertDialog(
+            onDismissRequest = { askReset = false },
+            icon = { Icon(Icons.Outlined.SettingsBackupRestore, null, tint = Rose) },
+            title = { Text(t("Khôi phục mọi thay đổi?", "Undo every change?")) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(t("Đưa máy về như trước khi dùng HyperOS Toolkit:", "Puts the phone back the way it was before HyperOS Toolkit:"), style = MaterialTheme.typography.bodySmall)
+                    listOf(
+                        t("Mọi app đã tối ưu thông báo về chế độ chạy nền mặc định", "Every app optimised for notifications back to default background rules"),
+                        t("Thiết lập hệ thống (chờ ứng dụng, đóng băng app, dữ liệu di động) về mặc định", "System settings (app standby, app freezer, mobile data) back to defaults"),
+                        t("Cài lại các app rác đã gỡ", "Reinstall the removed bloatware"),
+                        t("Nút nguồn quay về Xiao AI", "Power key back to Xiao AI"),
+                        t("Gỡ MILLET helper, tắt các dịch vụ giữ nền của app", "Remove the MILLET helper, stop the app's keep-alive services"),
+                        t("Thu hồi quyền sửa cài đặt bảo mật và quyền hiển thị đè của app", "Revoke the app's secure-settings and draw-over-apps permissions"),
+                    ).forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
+                    Text(t("Không đổi: trình duyệt/launcher mặc định bạn đã chọn, và các app khác bạn tự cài (Shizuku, auto clicker…). App ngân hàng có thể chặn vì chính các app đó.", "Unchanged: the browser/launcher you picked, and other apps you installed yourself (Shizuku, auto clickers…). Banking apps may block the phone because of those."), style = MaterialTheme.typography.bodySmall, color = Amber)
+                    Row(Modifier.fillMaxWidth().clickable { turnOff = !turnOff }.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = turnOff, onCheckedChange = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(t("Xong thì tắt Tùy chọn nhà phát triển (Shizuku sẽ dừng)", "Then turn off Developer options (Shizuku stops)"), style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = { Button({ askReset = false; onResetAll(turnOff) }, colors = ButtonDefaults.buttonColors(containerColor = Rose)) { Text(t("Khôi phục", "Undo all")) } },
+            dismissButton = { TextButton({ askReset = false }) { Text(t("Hủy", "Cancel")) } },
+        )
+    }
 
     LaunchedEffect(Unit) { vm.refresh() }
 }
@@ -282,6 +314,22 @@ private fun KeepAliveCard(installed: Set<String>, onPreset: (KeepAlivePreset, Li
                 Text(if (present.isEmpty()) t("Không có", "None") else t("Chọn ${present.size}", "Select ${present.size}"), color = if (present.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else Indigo, fontWeight = FontWeight.SemiBold)
             }
         }
+    }
+}
+
+@Composable
+private fun ResetCard(shizukuReady: Boolean, busy: Boolean, onReset: () -> Unit) = Card(
+    colors = CardDefaults.cardColors(containerColor = Rose.copy(alpha = .05f)), border = BorderStroke(1.dp, Rose.copy(alpha = .25f)), shape = RoundedCornerShape(18.dp),
+) {
+    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(Icons.Outlined.SettingsBackupRestore, null, tint = Rose)
+            Text(t("Khôi phục mọi thay đổi", "Undo every change"), fontWeight = FontWeight.Bold)
+        }
+        Text(t("Hoàn tác tất cả những gì app đã làm với máy: sửa thông báo, app đã gỡ, trợ lý AI, quyền của app. Dùng khi app ngân hàng báo thiết bị không an toàn.", "Undoes everything the app did to the phone: notification fixes, removed apps, AI assistant, the app's permissions. Use it when a banking app says the device is unsafe."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (!shizukuReady) Text(t("Cần Shizuku đang chạy.", "Needs Shizuku running."), style = MaterialTheme.typography.labelMedium, color = Amber)
+        OutlinedButton(onReset, enabled = shizukuReady && !busy, border = BorderStroke(1.dp, Rose.copy(alpha = .6f))) { Text(t("Khôi phục…", "Undo all…"), color = Rose) }
     }
 }
 

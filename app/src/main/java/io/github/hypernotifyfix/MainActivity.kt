@@ -171,7 +171,7 @@ private fun HyperNotifyApp(vm: MainViewModel, toolkit: ToolkitViewModel, contain
                 1 -> AppsScreen(state, query, { query = it }, vm::select, vm::selectAll, vm::restorePackage, vm::restoreAll, container.catalog::icon)
                 2 -> PreviewScreen(state, vm)
                 3 -> HistoryScreen(state, vm::restore)
-                5 -> ToolkitScreen(toolkit, state.apps.map { it.packageName }.toSet()) { preset, packages -> vm.selectPreset(preset.title.toString(), packages); tab = 1 }
+                5 -> ToolkitScreen(toolkit, state.apps.map { it.packageName }.toSet(), state.operationInProgress, onResetAll = { off -> vm.resetEverything(off) { toolkit.refresh() } }) { preset, packages -> vm.selectPreset(preset.title.toString(), packages); tab = 1 }
                 else -> {
                     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { vm.setAurogonKeepAlive(true) }
                     SettingsScreen(state, vm) { enabled ->

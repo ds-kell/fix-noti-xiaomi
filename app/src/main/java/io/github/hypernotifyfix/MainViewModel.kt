@@ -18,7 +18,12 @@ import io.github.hypernotifyfix.core.model.*
 import io.github.hypernotifyfix.domain.AssistantCandidate
 import io.github.hypernotifyfix.domain.AssistantSwitch
 import io.github.hypernotifyfix.domain.OperationTransaction
+import io.github.hypernotifyfix.domain.FactoryReset
 import io.github.hypernotifyfix.domain.PackageReset
+import io.github.hypernotifyfix.core.helper.MilletHelperClient
+import io.github.hypernotifyfix.toolkit.DebloatCatalog
+import io.github.hypernotifyfix.toolkit.ToolkitCommands
+import android.content.pm.ApplicationInfo
 import io.github.hypernotifyfix.domain.StandbyBucketParser
 import io.github.hypernotifyfix.domain.XiaomiWhitelist
 import kotlinx.coroutines.Dispatchers
@@ -278,6 +283,89 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         container.registry.markRestored(fullyRestored)
         container.maintenance.setPackages(container.maintenance.packages() - fullyRestored)
         mutable.update { it.copy(operationInProgress = false, results = results, optimizedPackages = container.registry.packages(), alreadyOptimalPackages = container.registry.alreadyOptimal(), message = if (failed.isEmpty()) t("Đã khôi phục cài đặt gốc cho toàn bộ ứng dụng", "Restored the original settings of every app") else t("Đã khôi phục một phần; ${failed.size} ứng dụng cần kiểm tra", "Partly restored; ${failed.size} apps need checking")) }
+    }
+    /**
+     * "Khôi phục mọi thay đổi": undoes everything the app did to the phone, for when a banking app refuses it.
+     * Order matters: the helper and the guards go first so nothing re-applies behind us, exact backups are
+     * rolled back before defaults are written for what has no backup, and the app's own WRITE_SECURE_SETTINGS
+     * is revoked last. [turnOffDeveloperOptions] ends with bank-safe mode, which also stops Shizuku.
+     */
+    fun resetEverything(turnOffDeveloperOptions: Boolean, onDone: () -> Unit) = viewModelScope.launch {
+        if (!container.executor.isAvailable() || state.value.uid != 2000) { mutable.update { it.copy(message = t("Cần Shizuku đang chạy để khôi phục", "Shizuku must be running to reset")) }; return@launch }
+        mutable.update { it.copy(operationInProgress = true, message = null) }
+        val app = container.appContext
+        val pm = app.packageManager
+        val executor = container.executor
+        val failed = mutableListOf<String>()
+        suspend fun exec(command: PrivilegedCommand) { if (runCatching { executor.execute(command).successful }.getOrDefault(false).not()) failed += command.id.removePrefix("reset.") }
+
+        // 1. Stop everything that re-applies changes.
+        val maintained = container.maintenance.packages()
+        AurogonKeepAlive.setEnabled(app, false)
+        AssistantGuard.cancel(app)
+        container.maintenance.setPackages(emptySet())
+        if (container.maintenance.helper.isInstalled()) container.maintenance.helper.uninstall(executor)?.let { failed += "millet_helper" }
+
+        // 2. Exact backups, newest change first, back to the earliest original.
+        val sessions = withContext(Dispatchers.IO) { container.sessions.list() }.filter { !it.restored }
+        val snapshots = sessions.sortedBy { it.createdAtEpochMs }.flatMap { it.snapshots }.distinctBy { "${it.packageName}:${it.operationId}" }
+        val rolledBack = mutableSetOf<String>()
+        snapshots.asReversed().forEach { snapshot ->
+            val result = runCatching { container.operations[snapshot.operationId]?.rollback(container.operationContext, snapshot) }.getOrNull()
+            if (result?.status == ResultStatus.ROLLED_BACK) rolledBack += "${snapshot.packageName}:${snapshot.operationId}"
+            else failed += "${snapshot.operationId}:${snapshot.packageName}"
+        }
+        sessions.forEach { container.sessions.save(it.copy(restored = true)) }
+
+        // 3. Apps optimised without a backup (older installs) go back to Android defaults.
+        val withBackup = snapshots.map { it.packageName }.toSet()
+        val touched = (container.registry.packages() + container.registry.alreadyOptimal() + maintained + app.packageName) - withBackup
+        val millet = PackageReset.MILLET_KEYS.mapNotNull { key ->
+            val result = executor.execute(PrivilegedCommand("reset.read_${key.lowercase()}", listOf("settings", "get", "system", key)))
+            result.stdout.trim().takeIf { result.successful && it != "null" }?.let { key to it }
+        }.toMap().toMutableMap()
+        touched.filter { it.matches(Regex("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+")) }.forEach { pkg ->
+            PackageReset.commands(pkg, millet).forEach { command ->
+                exec(command)
+                // Each MILLET write must start from the list the previous one left.
+                if (command.id.startsWith("reset.millet_")) PackageReset.MILLET_KEYS.firstOrNull { command.id == "reset.millet_${it.lowercase()}" }?.let { millet[it] = command.arguments.last() }
+            }
+        }
+        container.registry.replace(emptySet())
+        container.registry.replaceAlreadyOptimal(emptySet())
+
+        // 4. Global settings still holding the app's value.
+        val globals = FactoryReset.GLOBAL_TWEAKS.associate { tweak ->
+            tweak.key to executor.execute(PrivilegedCommand("reset.read_${tweak.key}", listOf("settings", "get", "global", tweak.key))).stdout.trim()
+        }
+        val rolledGlobals = rolledBack.map { it.substringAfter(':') }.toSet()
+        FactoryReset.globalDefaults(globals, rolledGlobals).forEach { exec(it) }
+
+        // 5. Removed system apps come back.
+        DebloatCatalog.entries.map { it.packageName }.filter { pkg ->
+            runCatching { pm.getApplicationInfo(pkg, PackageManager.MATCH_UNINSTALLED_PACKAGES).flags and ApplicationInfo.FLAG_INSTALLED == 0 }.getOrDefault(false)
+        }.forEach { exec(FactoryReset.reinstall(it)) }
+
+        // 6. Power-key assistant back to Xiao AI (China ROMs; global ROMs keep their assistant).
+        AssistantGuard.candidates(app).firstOrNull { it.isXiaoAi }?.let { xiaoAi ->
+            val holders = AssistantSwitch.parseHolders(executor.execute(PrivilegedCommand("assistant.holders", listOf("cmd", "role", "get-role-holders", "android.app.role.ASSISTANT"))).stdout)
+            AssistantSwitch.commands(xiaoAi, holders, AssistantGuard.isInstalled(app, AssistantSwitch.XIAO_AI), app.packageName)
+                .filterNot { it.id == "assistant.grant_guard" }
+                .forEach { if (!executor.execute(it).successful && it.id in AssistantSwitch.REQUIRED) failed += it.id }
+            FactoryReset.assistantLeftovers(holders, xiaoAi.recognizer != null).forEach { exec(it) }
+        }
+
+        // 7. The app's own permissions, WRITE_SECURE_SETTINGS last.
+        FactoryReset.selfCleanup(app.packageName).forEach { exec(it) }
+
+        val message = if (failed.isEmpty()) t("Đã khôi phục mọi thay đổi của app", "Every change made by the app was undone")
+            else t("Đã khôi phục; ${failed.size} mục không hoàn tác được: ${failed.take(6).joinToString()}", "Reset done; ${failed.size} items could not be undone: ${failed.take(6).joinToString()}")
+        mutable.update { it.copy(operationInProgress = false, selected = emptySet(), optimizedPackages = emptySet(), alreadyOptimalPackages = emptySet(), maintenancePackages = 0, helperInstalled = false, helperStatus = null,
+            assistantGuard = AssistantGuard.status(app), assistantCandidates = AssistantGuard.candidates(app), aurogonKeepAlive = AurogonKeepAlive.isEnabled(app), message = message) }
+        // 8. Last of all: adb going down takes Shizuku with it.
+        if (turnOffDeveloperOptions) runCatching { executor.execute(ToolkitCommands.bankSafe()) }
+        refresh()
+        onDone()
     }
     fun requestMaintenancePermission() = container.settings.modifySystemSettings()
     fun reapplyMaintenance() = viewModelScope.launch {

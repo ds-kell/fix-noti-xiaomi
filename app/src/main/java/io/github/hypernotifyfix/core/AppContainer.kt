@@ -32,12 +32,7 @@ class AppContainer(context: Context) {
         StandbyBucketOperation(),
         InactiveOperation()
     )
-    val systemOperations = listOf(
-        GlobalSettingOperation("global_app_standby_off", "app_standby_enabled", "0"),
-        GlobalSettingOperation("global_cached_apps_freezer_off", "cached_apps_freezer", "disabled"),
-        GlobalSettingOperation("global_mobile_data_always_on", "mobile_data_always_on", "1"),
-        GlobalSettingOperation("global_wifi_never_sleep", "wifi_sleep_policy", "2"),
-    )
+    val systemOperations = FactoryReset.GLOBAL_TWEAKS.map { GlobalSettingOperation(it.operationId, it.key, it.target) }
     val greezerOperation = GreezerGmsLimitOperation()
     val operations = (packageOperations + systemOperations + greezerOperation).associateBy { it.id }
     val operationContext = OperationContext(executor, catalog)
