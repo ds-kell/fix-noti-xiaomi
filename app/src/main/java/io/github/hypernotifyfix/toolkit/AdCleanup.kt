@@ -14,18 +14,18 @@ data class AdShortcut(
 )
 
 object AdShortcuts {
-    private val RECOMMEND = Txt("Tắt «Nhận đề xuất» / «Đề xuất cá nhân hoá»", "Turn off \"Receive recommendations\" / \"Personalised recommendations\"")
+    private val RECOMMEND = Txt("Kéo xuống cuối, tắt «Nhận đề xuất»", "Scroll to the bottom, turn off \"Receive recommendations\"")
     val all = listOf(
         AdShortcut("com.miui.securitycenter", Txt("Bảo mật", "Security"), RECOMMEND,
             listOf("com.miui.securitycenter/com.miui.securityscan.ui.settings.SettingsActivity")),
         AdShortcut("com.miui.cleanmaster", Txt("Dọn dẹp", "Cleaner"), RECOMMEND,
             listOf("com.miui.cleanmaster/com.miui.optimizecenter.settings.SettingsActivity")),
-        AdShortcut("com.xiaomi.market", Txt("Cửa hàng Xiaomi", "Xiaomi App Store"), Txt("Tắt đề xuất cá nhân hoá", "Turn off personalised recommendations"),
+        AdShortcut("com.xiaomi.market", Txt("Cửa hàng Xiaomi", "Xiaomi App Store"), Txt("Tắt «Dịch vụ cá nhân hoá»", "Turn off \"Personalized services\""),
             listOf("com.xiaomi.market/.business_ui.settings.recommend.RecommendSettingsFragmentActivity")),
-        AdShortcut("com.android.thememanager", Txt("Chủ đề", "Themes"), Txt("Tắt «Đề xuất» và quảng cáo trong cài đặt Chủ đề", "Turn off \"Recommendations\" and ads in Themes settings"),
-            listOf("com.android.thememanager/.activity.ThemeSettingsActivity")),
-        AdShortcut("com.miui.personalassistant", Txt("Màn hình bên trái", "Left screen"), Txt("Tắt gợi ý và nội dung đề xuất", "Turn off suggestions and recommended content"),
-            listOf("com.miui.personalassistant/.service.aireco.setting.ui.RecommendationActivity", "com.miui.personalassistant/.settings.PASettingActivity")),
+        AdShortcut("com.android.thememanager", Txt("Chủ đề", "Themes"), Txt("Vào Cài đặt của app, tắt đề xuất và quảng cáo", "Open the app's settings, turn off recommendations and ads")),
+        AdShortcut("com.miui.personalassistant", Txt("Màn hình bên trái", "Left screen"), Txt("Tắt «Đề xuất» và «Khuyến mãi phổ biến»", "Turn off \"Recommendations\" and \"Popular promotions\""),
+            // Not aireco RecommendationActivity: on HyperOS 3 CN it opens the Super Mi AI consent screen.
+            listOf("com.miui.personalassistant/.settings.PASettingActivity")),
         AdShortcut("com.mi.android.globalFileexplorer", Txt("Quản lý tệp", "File Manager"), Txt("Cài đặt → Giới thiệu → tắt «Đề xuất»", "Settings → About → turn off \"Recommendations\"")),
         AdShortcut("com.miui.player", Txt("Mi Music", "Mi Music"), Txt("Cài đặt → Nâng cao → tắt «Nhận đề xuất»", "Settings → Advanced → turn off \"Receive recommendations\"")),
         AdShortcut("com.miui.videoplayer", Txt("Mi Video", "Mi Video"), Txt("Tài khoản → Cài đặt → tắt «Thông báo đề xuất»", "Account → Settings → turn off \"Recommendations\"")),
