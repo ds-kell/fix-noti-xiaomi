@@ -170,7 +170,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         val support = setOf("com.google.android.gms", "com.google.android.gsf").filter(container.catalog::isInstalled)
         container.maintenance.setPackages(selected + support)
         it.copy(selected = selected, maintenancePackages = (selected + support).size, diagnosticScope = emptySet(), plans = emptyList(), results = emptyList(), diagnosticCompleted = false,
-            message = t("Đã chọn ${packages.size} app nhóm $title. Mở Xem trước để chẩn đoán và áp dụng", "Selected ${packages.size} $title apps. Open Preview to diagnose and apply"))
+            message = t("Đã chọn ${packages.size} app nhóm $title. Bấm Kiểm tra ở dưới để chẩn đoán", "Selected ${packages.size} $title apps. Tap Check below to diagnose"))
     }
     fun setDryRun(value: Boolean) =mutable.update { it.copy(dryRun = value) }
     fun setAdvanced(value: Boolean) = updateOptions { it.copy(advanced = value, greezerGmsLimit = if (value) it.greezerGmsLimit else false, experimental = if (value) it.experimental else false, xiaomiAutostartOps = if (value) it.xiaomiAutostartOps else false, networkWhitelist = if (value) it.networkWhitelist else false, aggressiveAppOps = if (value) it.aggressiveAppOps else false, aggressiveSystemProfile = if (value) it.aggressiveSystemProfile else false) }
@@ -182,7 +182,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     fun setGreezerGmsLimit(value: Boolean) = updateOptions { it.copy(greezerGmsLimit = value && it.advanced) }
     fun clearMessage() = mutable.update { it.copy(message = null) }
     fun diagnose() = viewModelScope.launch {
-        if (!container.executor.isAvailable() || state.value.uid != 2000) { mutable.update { it.copy(message = t("Cần Shizuku với quyền shell UID 2000", "Needs Shizuku with shell access (UID 2000)")) }; return@launch }
+        if (!container.executor.isAvailable() || state.value.uid != 2000) { mutable.update { it.copy(message = t("Cần quyền shell (UID 2000): ghép đôi Gỡ lỗi không dây ở Trang chủ", "Needs shell access (UID 2000): pair Wireless debugging on Home")) }; return@launch }
         mutable.update { it.copy(operationInProgress = true, message = null) }
         val plans = mutableListOf<OperationPlan>()
         val supportPackages = setOf("com.google.android.gms", "com.google.android.gsf").filter(container.catalog::isInstalled)

@@ -12,6 +12,15 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -65,6 +74,8 @@ import io.github.hypernotifyfix.core.model.RiskLevel
 import io.github.hypernotifyfix.core.model.SnapshotValue
 import io.github.hypernotifyfix.core.system.AutostartState
 import io.github.hypernotifyfix.core.system.FcmState
+import io.github.hypernotifyfix.toolkit.KeepAlivePresets
+import io.github.hypernotifyfix.toolkit.ResetSection
 import io.github.hypernotifyfix.toolkit.ToolkitScreen
 import io.github.hypernotifyfix.toolkit.ToolkitViewModel
 import java.text.DateFormat
@@ -118,15 +129,16 @@ private fun HyperNotifyApp(vm: MainViewModel, toolkit: ToolkitViewModel, contain
     LaunchedEffect(toolkitState.message) {
         toolkitState.message?.let { message -> snackbarHostState.showSnackbar(message); toolkit.clearMessage() }
     }
+    // Tab ids stay stable for GuideTab: 1, 2 and 3 are the three pages of "Thông báo".
     val destinations = listOf(
-        // Tab ids stay stable for GuideTab; "Công cụ" (5) is shown second.
         Destination(0, t("Trang chủ", "Home"), Icons.Outlined.Home, Icons.Filled.Home),
+        Destination(1, t("Thông báo", "Notifications"), Icons.Outlined.NotificationsActive, Icons.Filled.NotificationsActive),
         Destination(5, t("Công cụ", "Tools"), Icons.Outlined.Handyman, Icons.Filled.Handyman),
-        Destination(1, t("Ứng dụng", "Apps"), Icons.Outlined.Apps, Icons.Filled.Apps),
-        Destination(2, t("Xem trước", "Preview"), Icons.AutoMirrored.Outlined.FactCheck, Icons.AutoMirrored.Filled.FactCheck),
-        Destination(3, t("Lịch sử", "History"), Icons.Outlined.History, Icons.Filled.History),
         Destination(4, t("Cài đặt", "Settings"), Icons.Outlined.Settings, Icons.Filled.Settings)
     )
+    var notificationPage by rememberSaveable { mutableIntStateOf(1) }
+    LaunchedEffect(tab) { if (tab in 1..3) notificationPage = tab }
+    val isSelected = { destination: Destination -> if (destination.tab == 1) tab in 1..3 else tab == destination.tab }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -154,13 +166,13 @@ private fun HyperNotifyApp(vm: MainViewModel, toolkit: ToolkitViewModel, contain
         bottomBar = {
             NavigationBar(containerColor = Color.White, tonalElevation = 3.dp) {
                 destinations.forEach { destination ->
-                    val index = destination.tab
+                    val selected = isSelected(destination)
                     NavigationBarItem(
-                        selected = tab == index && !showGuide,
-                        onClick = { tab = index; showGuide = false },
-                        icon = { Icon(if (tab == index) destination.selectedIcon else destination.icon, destination.label) },
+                        selected = selected && !showGuide,
+                        onClick = { tab = if (destination.tab == 1) notificationPage else destination.tab; showGuide = false },
+                        icon = { Icon(if (selected) destination.selectedIcon else destination.icon, destination.label) },
                         label = { Text(destination.label, maxLines = 1, style = MaterialTheme.typography.labelSmall) },
-                        alwaysShowLabel = false,
+                        alwaysShowLabel = true,
                         colors = NavigationBarItemDefaults.colors(indicatorColor = Indigo.copy(alpha = .12f), selectedIconColor = Indigo, selectedTextColor = Indigo)
                     )
                 }
@@ -169,14 +181,12 @@ private fun HyperNotifyApp(vm: MainViewModel, toolkit: ToolkitViewModel, contain
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
             if (showGuide) GuideScreen(state) { target -> tab = target; showGuide = false } else when (tab) {
-                0 -> HomeScreen(state, vm, onSelectApps = { tab = 1 }, onOpenGuide = { showGuide = true })
-                1 -> AppsScreen(state, query, { query = it }, vm::select, vm::selectAll, vm::restorePackage, vm::restoreAll, container.catalog::icon)
-                2 -> PreviewScreen(state, vm)
-                3 -> HistoryScreen(state, vm::restore)
-                5 -> ToolkitScreen(toolkit, state.apps.map { it.packageName }.toSet(), state.operationInProgress, onResetAll = { off -> vm.resetEverything(off) { toolkit.refresh() } }) { preset, packages -> vm.selectPreset(preset.title.toString(), packages); tab = 1 }
+                0 -> HomeScreen(state, vm, onOpenNotifications = { tab = notificationPage }, onOpenTools = { tab = 5 }, onOpenGuide = { showGuide = true })
+                1, 2, 3 -> NotificationsScreen(tab, { tab = it }, state, vm, query, { query = it }, container.catalog::icon)
+                5 -> ToolkitScreen(toolkit) { AssistantGuardCard(state, vm) }
                 else -> {
                     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { vm.setAurogonKeepAlive(true) }
-                    SettingsScreen(state, vm) { enabled ->
+                    SettingsScreen(state, vm, onResetAll = { off -> vm.resetEverything(off) { toolkit.refresh() } }) { enabled ->
                         // The keep-alive notification is only visible with POST_NOTIFICATIONS; the service runs either way.
                         if (enabled && Build.VERSION.SDK_INT >= 33) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) else vm.setAurogonKeepAlive(enabled)
                     }
@@ -187,76 +197,71 @@ private fun HyperNotifyApp(vm: MainViewModel, toolkit: ToolkitViewModel, contain
 }
 
 @Composable
-private fun HomeScreen(state: UiState, vm: MainViewModel, onSelectApps: () -> Unit, onOpenGuide: () -> Unit) = LazyColumn(
+private fun HomeScreen(state: UiState, vm: MainViewModel, onOpenNotifications: () -> Unit, onOpenTools: () -> Unit, onOpenGuide: () -> Unit) = LazyColumn(
     modifier = Modifier.fillMaxSize(),
     contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 28.dp),
-    verticalArrangement = Arrangement.spacedBy(16.dp)
+    verticalArrangement = Arrangement.spacedBy(14.dp)
 ) {
-    item {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(t("Tối ưu thông báo nền", "Fix background notifications"), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Ink)
-            Text(t("Tìm và gỡ các giới hạn khiến ứng dụng nhận thông báo chậm hoặc bị mất.", "Find and lift the restrictions that make apps get notifications late or not at all."), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
     if (state.allOptimized.isEmpty()) item {
         Surface(onClick = onOpenGuide, color = Indigo.copy(alpha = .07f), shape = RoundedCornerShape(16.dp)) {
             Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Icon(Icons.AutoMirrored.Outlined.MenuBook, null, tint = Indigo)
                 Column(Modifier.weight(1f)) {
                     Text(t("Lần đầu sử dụng?", "First time here?"), fontWeight = FontWeight.SemiBold)
-                    Text(t("Xem hướng dẫn từng bước, từ Shizuku tới MILLET helper", "Step-by-step guide, from Shizuku to the MILLET helper"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(t("Xem hướng dẫn từng bước, từ quyền shell tới MILLET helper", "Step-by-step guide, from shell access to the MILLET helper"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = Indigo)
             }
         }
     }
-    item { ShizukuStatusCard(state, vm) }
+    item { ShellAccessCard(state, vm) }
+    item {
+        FeatureCard(
+            Icons.Outlined.NotificationsActive, Indigo, t("Sửa thông báo đến trễ", "Fix late notifications"),
+            t("Gỡ giới hạn chạy nền cho app bạn chọn và hạ tầng Google Push.", "Lifts background limits for the apps you pick and for Google push."),
+            listOf(t("Đã chọn", "Selected") to state.selected.size.toString(), t("Đã tối ưu", "Optimized") to state.allOptimized.size.toString()),
+            onOpenNotifications
+        )
+    }
+    item {
+        FeatureCard(
+            Icons.Outlined.Handyman, Mint, t("Công cụ HyperOS", "HyperOS tools"),
+            t("Gỡ app rác, tắt quảng cáo, đổi app mặc định và trợ lý AI cho nút nguồn.", "Remove bloatware, turn off ads, change default apps and the power-key AI assistant."),
+            emptyList(), onOpenTools
+        )
+    }
     item { FcmStatusCard(state, vm::checkFcm, vm::reconnectFcm) }
     state.device?.let { device -> item { DeviceCard(device.model, device.manufacturer, device.sdk, device.hyperOsVersion, device.romRegion, device.securityPatch) } }
-    item {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            MetricCard(t("Đã chọn", "Selected"), state.selected.size.toString(), Icons.Outlined.CheckCircle, Indigo, Modifier.weight(1f))
-            MetricCard(t("Đã tối ưu", "Optimized"), state.allOptimized.size.toString(), Icons.Outlined.Bolt, Mint, Modifier.weight(1f))
-        }
-    }
-    item {
-        Button(
-            onClick = vm::diagnose,
-            enabled = state.selected.isNotEmpty() && state.uid == 2000 && !state.operationInProgress,
-            modifier = Modifier.fillMaxWidth().height(54.dp),
-            shape = RoundedCornerShape(16.dp)
-        ) { if (state.operationInProgress) CircularProgressIndicator(Modifier.size(22.dp), color = Color.White, strokeWidth = 2.dp) else Icon(Icons.Filled.HealthAndSafety, null); Spacer(Modifier.width(10.dp)); Text(if (state.operationInProgress) t("Đang phân tích…", "Analyzing…") else t("Chạy kiểm tra", "Run check"), fontWeight = FontWeight.SemiBold) }
-        if (state.selected.isEmpty()) TextButton(onClick = onSelectApps, modifier = Modifier.fillMaxWidth()) { Text(t("Chọn ứng dụng cần kiểm tra", "Select apps to check")) }
-    }
-    if (state.diagnosticCompleted) item {
-        val googleCount = state.diagnosticScope.count { it == "com.google.android.gms" || it == "com.google.android.gsf" }
-        Surface(color = Indigo.copy(alpha = .07f), shape = RoundedCornerShape(16.dp)) {
-            Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Icon(Icons.Outlined.Hub, null, tint = Indigo)
-                Column {
-                    Text(t("Đã kiểm tra toàn bộ đường push", "Checked the whole push path"), fontWeight = FontWeight.SemiBold)
-                    Text(t("${state.selected.size} ứng dụng đã chọn + $googleCount dịch vụ Google · ${state.plans.size} giới hạn cần xử lý", "${state.selected.size} selected apps + $googleCount Google services · ${state.plans.size} restrictions to fix"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-    }
-    item {
-        Surface(color = Amber.copy(alpha = .10f), shape = RoundedCornerShape(16.dp)) {
-            Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Icon(Icons.Outlined.Info, null, tint = Color(0xFF9A6700))
-                Text(t("Việc nhận thông báo còn phụ thuộc vào FCM, mạng, máy chủ gửi và cách ROM xử lý. Không ứng dụng nào có thể bảo đảm không bao giờ trễ.", "Notifications also depend on FCM, the network, the sender's server and the ROM. No app can guarantee they are never late."), style = MaterialTheme.typography.bodySmall, color = Color(0xFF6B4E00))
-            }
-        }
-    }
 }
 
 @Composable
-private fun ShizukuStatusCard(state: UiState, vm: MainViewModel) {
+private fun FeatureCard(icon: ImageVector, color: Color, title: String, text: String, stats: List<Pair<String, String>>, onOpen: () -> Unit) =
+    ElevatedCard(onClick = onOpen, colors = CardDefaults.elevatedCardColors(containerColor = Color.White)) {
+        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Surface(color = color.copy(alpha = .12f), shape = RoundedCornerShape(14.dp)) { Icon(icon, null, Modifier.padding(11.dp).size(24.dp), tint = color) }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(title, fontWeight = FontWeight.Bold)
+                Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (stats.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 2.dp)) {
+                    stats.forEach { (label, value) -> StatusPill("$value $label".lowercase().replaceFirstChar { it.uppercase() }, color) }
+                }
+            }
+            Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+
+/**
+ * Shell access (UID 2000): the built-in Wireless debugging pairing first, Shizuku as a small
+ * secondary link in the header (it does nothing unless the Shizuku app is installed and running).
+ */
+@Composable
+private fun ShellAccessCard(state: UiState, vm: MainViewModel) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val connected = state.uid == 2000
     val color = if (connected) Mint else Amber
     val pairing = state.pairing.phase in setOf(PairingPhase.SEARCHING, PairingPhase.FOUND, PairingPhase.PAIRING)
     var forget by rememberSaveable { mutableStateOf(false) }
+    var shizukuHelp by rememberSaveable { mutableStateOf(false) }
     val openWirelessDebugging = {
         val fragment = Bundle().apply { putString(":settings:fragment_args_key", "toggle_adb_wireless") }
         val intent = android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
@@ -273,47 +278,107 @@ private fun ShizukuStatusCard(state: UiState, vm: MainViewModel) {
     }
     val askPermissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { vm.startPairing(); openWirelessDebugging() }
     val startPairing = { if (permissions.isEmpty()) { vm.startPairing(); openWirelessDebugging() } else askPermissions.launch(permissions.toTypedArray()) }
+    val shizukuInstalled = remember { runCatching { context.packageManager.getPackageInfo("moe.shizuku.privileged.api", 0) }.isSuccess }
     ElevatedCard(colors = CardDefaults.elevatedCardColors(containerColor = Color.White), elevation = CardDefaults.elevatedCardElevation(2.dp)) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Surface(color = color.copy(alpha = .12f), shape = RoundedCornerShape(14.dp)) {
-                    Icon(if (connected) Icons.Filled.VerifiedUser else Icons.Outlined.AdminPanelSettings, null, Modifier.padding(11.dp).size(26.dp), tint = color)
+                    Icon(if (connected) Icons.Filled.VerifiedUser else Icons.Outlined.AdminPanelSettings, null, Modifier.padding(10.dp).size(24.dp), tint = color)
                 }
                 Column(Modifier.weight(1f)) {
-                    Text(when (state.shellBackend) { ShellBackend.BUILT_IN -> t("Quyền shell · tích hợp", "Shell access · built-in"); ShellBackend.SHIZUKU -> t("Quyền shell · Shizuku", "Shell access · Shizuku"); null -> t("Quyền shell", "Shell access") }, fontWeight = FontWeight.SemiBold)
-                    Text(if (connected && state.shellBackend == null) t("Đã kết nối quyền shell (UID 2000)", "Connected with shell access (UID 2000)") else state.shizuku, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    Text(t("Quyền shell", "Shell access"), fontWeight = FontWeight.Bold)
+                    Text(when {
+                        connected && state.shellBackend == ShellBackend.SHIZUKU -> t("Đang dùng Shizuku", "Using Shizuku")
+                        connected -> t("Đã kết nối qua Gỡ lỗi không dây", "Connected through Wireless debugging")
+                        else -> state.shizuku
+                    }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-                if (connected) Icon(Icons.Filled.CheckCircle, t("Đã kết nối", "Connected"), tint = Mint)
+                if (connected) StatusPill(t("Đã kết nối", "Connected"), Mint)
+                else if (state.adbSupported) TextButton(onClick = { if (shizukuInstalled) vm.requestShizuku() else shizukuHelp = true }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    Text("Shizuku", style = MaterialTheme.typography.labelLarge)
+                }
             }
             if (pairing || state.pairing.phase == PairingPhase.FAILED) Surface(color = Indigo.copy(alpha = .07f), shape = RoundedCornerShape(12.dp)) {
-                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(when (state.pairing.phase) {
-                        PairingPhase.SEARCHING -> t("Đang chờ: trong Gỡ lỗi không dây, chọn «Ghép nối thiết bị bằng mã ghép nối».", "Waiting: in Wireless debugging, tap \"Pair device with pairing code\".")
-                        PairingPhase.FOUND -> t("Đã thấy mã. Kéo thanh thông báo xuống, bấm «Nhập mã» và gõ 6 số.", "Found it. Pull down the notification, tap \"Enter code\" and type the 6 digits.")
-                        PairingPhase.PAIRING -> t("Đang ghép đôi…", "Pairing…")
-                        else -> t("Ghép đôi chưa xong", "Pairing did not finish")
-                    }, style = MaterialTheme.typography.bodySmall)
-                    state.pairing.message?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = Color(0xFFD14343)) }
+                Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (pairing) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Indigo)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(when (state.pairing.phase) {
+                            PairingPhase.SEARCHING -> t("Trong Gỡ lỗi không dây, chọn «Ghép nối thiết bị bằng mã ghép nối».", "In Wireless debugging, tap \"Pair device with pairing code\".")
+                            PairingPhase.FOUND -> t("Đã thấy mã. Kéo thông báo xuống (góc trái), bấm «Nhập mã» và gõ 6 số.", "Found it. Pull down notifications, tap \"Enter code\" and type the 6 digits.")
+                            PairingPhase.PAIRING -> t("Đang ghép đôi…", "Pairing…")
+                            else -> t("Ghép đôi chưa xong", "Pairing did not finish")
+                        }, style = MaterialTheme.typography.bodySmall)
+                        state.pairing.message?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = Color(0xFFD14343)) }
+                    }
                 }
             }
-            if (!connected && state.adbSupported) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                when {
-                    pairing -> OutlinedButton(vm::cancelPairing, Modifier.weight(1f)) { Text(t("Huỷ ghép đôi", "Cancel pairing")) }
-                    state.adbPaired && !state.adbWireless -> Button(openWirelessDebugging, Modifier.weight(1f)) { Text(t("Bật Gỡ lỗi không dây", "Turn on Wireless debugging")) }
-                    state.adbPaired -> Button(startPairing, Modifier.weight(1f)) { Text(t("Ghép đôi lại", "Pair again")) }
-                    else -> Button(startPairing, Modifier.weight(1f)) { Text(t("Ghép đôi (không cần Shizuku)", "Pair (no Shizuku needed)")) }
-                }
-                FilledTonalButton(vm::requestShizuku, contentPadding = PaddingValues(horizontal = 14.dp)) { Text("Shizuku") }
+            if (!connected && state.adbSupported) when {
+                pairing -> OutlinedButton(vm::cancelPairing, Modifier.fillMaxWidth()) { Text(t("Huỷ ghép đôi", "Cancel pairing")) }
+                state.adbPaired && !state.adbWireless -> Button(openWirelessDebugging, Modifier.fillMaxWidth()) { Text(t("Bật Gỡ lỗi không dây", "Turn on Wireless debugging")) }
+                state.adbPaired -> Button(startPairing, Modifier.fillMaxWidth()) { Text(t("Ghép đôi lại", "Pair again")) }
+                else -> Button(startPairing, Modifier.fillMaxWidth()) { Icon(Icons.Outlined.Link, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(t("Ghép đôi Gỡ lỗi không dây", "Pair Wireless debugging")) }
             }
             if (!connected && !state.adbSupported) FilledTonalButton(vm::requestShizuku, Modifier.fillMaxWidth()) { Text(t("Kết nối Shizuku", "Connect Shizuku")) }
-            if (!connected && !state.adbPaired && state.adbSupported && !pairing) Text(t("Bật Tùy chọn nhà phát triển → Gỡ lỗi không dây (cần Wi-Fi). Bấm Ghép đôi, chọn «Ghép nối thiết bị bằng mã ghép nối», rồi nhập mã 6 số vào thông báo của app. Chỉ cần làm một lần.", "Turn on Developer options → Wireless debugging (needs Wi-Fi). Tap Pair, choose \"Pair device with pairing code\", then type the 6-digit code into the app's notification. Only needed once."), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (state.adbPaired) TextButton({ forget = true }, contentPadding = PaddingValues(0.dp)) { Text(t("Huỷ ghép đôi tích hợp", "Forget built-in pairing"), style = MaterialTheme.typography.labelMedium) }
+            if (!connected && !state.adbPaired && state.adbSupported && !pairing) Text(t("Cần Wi‑Fi. Chỉ làm một lần: bấm Ghép đôi, chọn «Ghép nối thiết bị bằng mã ghép nối», rồi nhập mã 6 số vào thông báo của app.", "Needs Wi‑Fi. Only once: tap Pair, choose \"Pair device with pairing code\", then type the 6-digit code into the app's notification."), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (state.adbPaired && connected) Text(t("Huỷ ghép đôi", "Forget pairing"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { forget = true }.padding(vertical = 2.dp))
         }
     }
     if (forget) AlertDialog(onDismissRequest = { forget = false }, title = { Text(t("Huỷ ghép đôi?", "Forget pairing?")) },
         text = { Text(t("App xoá khoá ghép đôi của mình. Để thu hồi hẳn, vào Gỡ lỗi không dây → Thiết bị đã ghép nối → HyperOS Toolkit → Xoá.", "The app deletes its pairing key. To revoke it fully, open Wireless debugging → Paired devices → HyperOS Toolkit → Forget.")) },
         confirmButton = { Button({ forget = false; vm.forgetPairing() }) { Text(t("Huỷ ghép đôi", "Forget")) } },
         dismissButton = { TextButton({ forget = false }) { Text(t("Giữ", "Keep")) } })
+    if (shizukuHelp) AlertDialog(onDismissRequest = { shizukuHelp = false }, icon = { Icon(Icons.Outlined.Info, null, tint = Indigo) }, title = { Text("Shizuku") },
+        text = { Text(t("Máy chưa cài Shizuku. Không cần nó nữa: HyperOS Toolkit tự ghép đôi Gỡ lỗi không dây. Chỉ dùng Shizuku nếu bạn đã quen chạy nó.", "Shizuku is not installed. You don't need it: HyperOS Toolkit pairs with Wireless debugging itself. Use Shizuku only if you already run it.")) },
+        confirmButton = { TextButton({ shizukuHelp = false }) { Text(t("Đóng", "Close")) } })
+}
+
+/**
+ * Content with a bottom action bar that follows the finger: swiping up shows it, swiping down hides it.
+ * It starts visible, so short pages that never scroll always show it. Give the list bottom padding.
+ */
+@Composable
+private fun ScrollAwareBar(bar: (@Composable () -> Unit)?, content: @Composable () -> Unit) {
+    var visible by remember { mutableStateOf(true) }
+    val connection = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.y < -4f) visible = true else if (available.y > 4f) visible = false
+                return Offset.Zero
+            }
+        }
+    }
+    Box(Modifier.fillMaxSize().nestedScroll(connection)) {
+        content()
+        if (bar != null) AnimatedVisibility(visible, Modifier.align(Alignment.BottomCenter), enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
+            Surface(color = Color.White, shadowElevation = 10.dp, shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)) {
+                Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) { bar() }
+            }
+        }
+    }
+}
+
+private val BarSpace = 96.dp
+
+/** "Thông báo": 1 pick apps → 2 check & apply → 3 history, as tabs at the top. [page] is 1, 2 or 3. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun NotificationsScreen(page: Int, onPage: (Int) -> Unit, state: UiState, vm: MainViewModel, query: String, onQuery: (String) -> Unit, iconFor: (String) -> Drawable?) = Column(Modifier.fillMaxSize()) {
+    PrimaryTabRow(selectedTabIndex = page - 1, containerColor = MaterialTheme.colorScheme.background) {
+        listOf(
+            t("Chọn app (${state.selected.size})", "Apps (${state.selected.size})"),
+            if (state.plans.isNotEmpty()) t("Áp dụng (${state.plans.size})", "Apply (${state.plans.size})") else t("Áp dụng", "Apply"),
+            t("Lịch sử", "History"),
+        ).forEachIndexed { index, label ->
+            Tab(selected = page == index + 1, onClick = { onPage(index + 1) }, text = { Text(label, maxLines = 1) })
+        }
+    }
+    Box(Modifier.weight(1f).padding(top = 8.dp)) {
+        when (page) {
+            1 -> AppsScreen(state, query, onQuery, vm, iconFor, onChecked = { onPage(2) })
+            2 -> PreviewScreen(state, vm, onPickApps = { onPage(1) })
+            else -> HistoryScreen(state, vm::restore)
+        }
+    }
 }
 
 @Composable
@@ -366,27 +431,53 @@ private fun DeviceCard(model: String, manufacturer: String, sdk: Int, hyperOs: S
 @Composable private fun StatusPill(text: String, color: Color) = Surface(color = color.copy(alpha = .10f), shape = RoundedCornerShape(50)) { Text(text, Modifier.padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium, color = color, fontWeight = FontWeight.SemiBold) }
 
 @Composable
-private fun MetricCard(label: String, value: String, icon: ImageVector, color: Color, modifier: Modifier) = Surface(modifier, color = Color.White, shape = RoundedCornerShape(18.dp), shadowElevation = 1.dp) {
-    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Surface(color = color.copy(alpha = .10f), shape = RoundedCornerShape(12.dp)) { Icon(icon, null, Modifier.padding(9.dp).size(21.dp), tint = color) }
-        Column { Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold); Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-    }
-}
-
-@Composable
 private fun ScreenHeader(title: String, subtitle: String) = Column(Modifier.padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
     Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
     Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable
-private fun AppsScreen(state: UiState, query: String, onQuery: (String) -> Unit, select: (String) -> Unit, selectAll: (Set<String>) -> Unit, restore: (String) -> Unit, restoreAll: () -> Unit, iconFor: (String) -> Drawable?) = Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+private fun AppsScreen(state: UiState, query: String, onQuery: (String) -> Unit, vm: MainViewModel, iconFor: (String) -> Drawable?, onChecked: () -> Unit) {
+    var waiting by remember { mutableStateOf(false) }
+    // After "Kiểm tra" finishes, jump to the Apply page with the results.
+    LaunchedEffect(state.operationInProgress, state.diagnosticCompleted) {
+        if (waiting && !state.operationInProgress) { waiting = false; if (state.diagnosticCompleted) onChecked() }
+    }
+    val canCheck = state.selected.isNotEmpty() && state.uid == 2000 && !state.operationInProgress
+    ScrollAwareBar(bar = {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Button({ waiting = true; vm.diagnose() }, Modifier.fillMaxWidth().height(52.dp), enabled = canCheck, shape = RoundedCornerShape(16.dp)) {
+                if (state.operationInProgress) CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp) else Icon(Icons.Filled.HealthAndSafety, null)
+                Spacer(Modifier.width(10.dp))
+                Text(when {
+                    state.operationInProgress -> t("Đang kiểm tra…", "Checking…")
+                    state.selected.isEmpty() -> t("Chọn ít nhất 1 app", "Pick at least one app")
+                    else -> t("Kiểm tra ${state.selected.size} app", "Check ${state.selected.size} apps")
+                }, fontWeight = FontWeight.SemiBold)
+            }
+            if (state.uid != 2000) Text(t("Cần quyền shell ở Trang chủ để kiểm tra.", "Needs shell access (Home) to run the check."), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterHorizontally))
+        }
+    }) { AppsList(state, query, onQuery, vm::select, vm::selectAll, vm::restorePackage, vm::restoreAll, iconFor) { title, packages -> vm.selectPreset(title, packages) } }
+}
+
+@Composable
+private fun AppsList(state: UiState, query: String, onQuery: (String) -> Unit, select: (String) -> Unit, selectAll: (Set<String>) -> Unit, restore: (String) -> Unit, restoreAll: () -> Unit, iconFor: (String) -> Drawable?, onPreset: (String, List<String>) -> Unit) = Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
     var filter by rememberSaveable { mutableStateOf("all") }
     var confirmRestoreAll by rememberSaveable { mutableStateOf(false) }
     var confirmRestore by rememberSaveable { mutableStateOf<String?>(null) }
-    ScreenHeader(t("Ứng dụng", "Apps"), t("Chọn ứng dụng cần xử lý hoặc xem lại những ứng dụng đã tối ưu.", "Select the apps to fix, or review the ones already optimized."))
     AppSearchField(query, onQuery)
     Spacer(Modifier.height(8.dp))
+    // Quick picks: groups of apps HyperOS tends to kill.
+    val installed = remember(state.apps) { state.apps.map { it.packageName }.toSet() }
+    val presets = KeepAlivePresets.all.map { it to it.packages.filter { pkg -> pkg in installed } }.filter { it.second.isNotEmpty() }
+    if (presets.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(t("Chọn nhanh:", "Quick pick:"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        presets.forEach { (preset, present) ->
+            val allIn = present.all { it in state.selected }
+            AssistChip(onClick = { onPreset(preset.title.toString(), present) }, enabled = !allIn, label = { Text("${preset.title} (${present.size})", maxLines = 1) },
+                leadingIcon = { Icon(if (allIn) Icons.Filled.CheckCircle else Icons.Outlined.AddCircleOutline, null, Modifier.size(16.dp)) })
+        }
+    }
     // Scrolls instead of splitting the width: fixed weights clipped the counts once the check icon or a large font appeared.
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         FilterChip(filter == "all", { filter = "all" }, { Text(t("Tất cả (${state.apps.size})", "All (${state.apps.size})"), maxLines = 1) })
@@ -413,7 +504,7 @@ private fun AppsScreen(state: UiState, query: String, onQuery: (String) -> Unit,
             else -> true
         }
     }
-    LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(top = 6.dp, bottom = BarSpace), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         items(visibleApps, key = { it.packageName }) { app ->
             Surface(color = if (app.packageName in state.selected) Indigo.copy(alpha = .07f) else Color.White, shape = RoundedCornerShape(16.dp), border = androidx.compose.foundation.BorderStroke(1.dp, if (app.packageName in state.allOptimized) Mint.copy(alpha = .35f) else MaterialTheme.colorScheme.outlineVariant)) {
                 ListItem(headlineContent = { Text(app.label, fontWeight = FontWeight.Medium) }, supportingContent = { Column { Text(app.packageName, maxLines = 1, overflow = TextOverflow.Ellipsis); if (app.packageName in state.optimizedPackages) Text(t("Đã tối ưu • có thể hoàn tác", "Optimized • can be undone"), color = Mint, style = MaterialTheme.typography.labelSmall) else if (app.packageName in state.alreadyOptimalPackages) Text(t("Đã tối ưu sẵn • khôi phục sẽ đưa về mặc định Android", "Already optimized • restoring resets to Android defaults"), color = Mint, style = MaterialTheme.typography.labelSmall) else Text(t("Chưa có bản tối ưu đã xác minh", "No verified optimization yet"), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall) } }, leadingContent = { InstalledAppIcon(app.packageName, iconFor) },
@@ -448,19 +539,35 @@ private fun InstalledAppIcon(packageName: String, iconFor: (String) -> Drawable?
 }
 
 @Composable
-private fun PreviewScreen(state: UiState, vm: MainViewModel) {
+private fun PreviewScreen(state: UiState, vm: MainViewModel, onPickApps: () -> Unit) {
     var confirmApply by rememberSaveable { mutableStateOf(false) }
-    // After a dry run the main button still says "Chạy thử"; offer the real apply here instead of a switch at the top.
+    // After a dry run the main button still says "Chạy thử"; offer the real apply next to it.
     val dryRunDone = state.dryRun && state.plans.isNotEmpty() && state.results.isNotEmpty() && state.results.all { it.status == ResultStatus.SKIPPED }
-    PreviewList(state, vm, dryRunDone) { confirmApply = true }
+    val busy = state.operationInProgress
+    val applyBar: @Composable () -> Unit = {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (dryRunDone) {
+                OutlinedButton(vm::applyConfirmed, Modifier.weight(1f).height(52.dp), enabled = !busy, shape = RoundedCornerShape(16.dp)) { Icon(Icons.Outlined.Science, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(t("Chạy thử lại", "Dry run again"), maxLines = 1) }
+                Button({ confirmApply = true }, Modifier.weight(1f).height(52.dp), enabled = !busy, shape = RoundedCornerShape(16.dp), colors = ButtonDefaults.buttonColors(containerColor = Mint)) { Icon(Icons.Filled.Security, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(t("Áp dụng thật", "Apply for real"), fontWeight = FontWeight.SemiBold, maxLines = 1) }
+            } else Button(vm::applyConfirmed, Modifier.fillMaxWidth().height(52.dp), enabled = !busy, shape = RoundedCornerShape(16.dp)) {
+                if (busy) CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp) else Icon(if (state.dryRun) Icons.Outlined.Science else Icons.Filled.Security, null)
+                Spacer(Modifier.width(10.dp))
+                Text(if (busy) t("Đang xử lý…", "Working…") else if (state.dryRun) t("Chạy thử an toàn (${state.plans.size} thay đổi)", "Safe dry run (${state.plans.size} changes)") else t("Sao lưu và áp dụng ${state.plans.size} thay đổi", "Back up and apply ${state.plans.size} changes"), fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+    ScrollAwareBar(bar = if (state.plans.isEmpty()) null else applyBar) { PreviewList(state, vm, dryRunDone, onPickApps) }
     if (confirmApply) {
         AlertDialog(onDismissRequest = { confirmApply = false }, icon = { Icon(Icons.Filled.Security, null, tint = Indigo) }, title = { Text(t("Áp dụng thật?", "Apply for real?")) }, text = { Text(t("Tắt chạy thử, sao lưu trạng thái hiện tại rồi áp dụng ${state.plans.size} thay đổi. Có thể hoàn tác ở tab Lịch sử.", "Turns off dry run, backs up the current state, then applies ${state.plans.size} changes. You can undo them in the History tab.")) }, confirmButton = { Button(onClick = { confirmApply = false; vm.setDryRun(false); vm.applyConfirmed() }) { Text(t("Sao lưu và áp dụng", "Back up and apply")) } }, dismissButton = { TextButton(onClick = { confirmApply = false }) { Text(t("Hủy", "Cancel")) } })
     }
 }
 
 @Composable
-private fun PreviewList(state: UiState, vm: MainViewModel, dryRunDone: Boolean, onApplyForReal: () -> Unit) = LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-    item { ScreenHeader(t("Xem lại thay đổi", "Review changes"), t("Hệ thống chỉ thay đổi sau khi hoàn tất sao lưu, xem lại và xác nhận.", "The system only changes after backup, review and confirmation.")) }
+private fun PreviewList(state: UiState, vm: MainViewModel, dryRunDone: Boolean, onPickApps: () -> Unit) = LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = BarSpace), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    if (state.diagnosticCompleted) item {
+        val googleCount = state.diagnosticScope.count { it == "com.google.android.gms" || it == "com.google.android.gsf" }
+        Text(t("${state.selected.size} app đã chọn + $googleCount dịch vụ Google · ${state.plans.size} giới hạn cần xử lý. Hệ thống chỉ thay đổi sau khi sao lưu và bạn xác nhận.", "${state.selected.size} selected apps + $googleCount Google services · ${state.plans.size} restrictions to fix. Nothing changes until it is backed up and you confirm."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
     if (state.plans.isNotEmpty()) item {
         Surface(color = if (state.dryRun) Mint.copy(alpha = .10f) else Amber.copy(alpha = .12f), shape = RoundedCornerShape(18.dp)) {
             Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -472,7 +579,10 @@ private fun PreviewList(state: UiState, vm: MainViewModel, dryRunDone: Boolean, 
     }
     if (state.plans.isEmpty()) item {
         if (state.diagnosticCompleted) EmptyState(Icons.Filled.CheckCircle, t("Đã ở trạng thái tối ưu", "Already optimal"), t("Không có thay đổi an toàn nào cần áp dụng cho ứng dụng đã chọn.", "No safe change is needed for the selected apps."), Mint)
-        else EmptyState(Icons.AutoMirrored.Outlined.FactCheck, t("Chưa có kết quả", "No results yet"), t("Chọn ứng dụng, sau đó chạy kiểm tra từ Trang chủ.", "Select apps, then run the check from Home."))
+        else Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+            EmptyState(Icons.AutoMirrored.Outlined.FactCheck, t("Chưa kiểm tra", "Not checked yet"), t("Chọn app ở trang «Chọn app» rồi bấm Kiểm tra.", "Pick apps on the \"Apps\" page, then tap Check."))
+            FilledTonalButton(onPickApps) { Text(t("Chọn app", "Pick apps")) }
+        }
     }
     if (state.plans.isNotEmpty()) item {
         Surface(color = Indigo.copy(alpha = .07f), shape = RoundedCornerShape(16.dp)) {
@@ -483,13 +593,7 @@ private fun PreviewList(state: UiState, vm: MainViewModel, dryRunDone: Boolean, 
         }
     }
     items(state.plans) { plan -> ElevatedCard(colors = CardDefaults.elevatedCardColors(containerColor = Color.White)) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { Row { Text(packageLabel(plan.packageName), Modifier.weight(1f), fontWeight = FontWeight.SemiBold); StatusPill(riskLabel(plan.risk), if (plan.risk == RiskLevel.EXPERIMENTAL) Amber else Indigo) }; Text(operationLabel(plan.operationId), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant); Text(plan.packageName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline); HorizontalDivider(); Row { Detail(t("Hiện tại", "Current"), displayValue(plan.operationId, (plan.before.value as? SnapshotValue.Present)?.raw), Modifier.weight(1f)); Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = MaterialTheme.colorScheme.outline); Detail(t("Sau khi sửa", "After fix"), displayValue(plan.operationId, plan.desired), Modifier.weight(1f)) }; Text(t("✓ Có thể hoàn tác đúng trạng thái cũ", "✓ Can be undone to the exact old state"), style = MaterialTheme.typography.labelMedium, color = Mint) } } }
-    if (state.plans.isNotEmpty()) item { Button(vm::applyConfirmed, Modifier.fillMaxWidth().height(54.dp), enabled = !state.operationInProgress, shape = RoundedCornerShape(16.dp)) { if (state.operationInProgress) CircularProgressIndicator(Modifier.size(22.dp), color = Color.White, strokeWidth = 2.dp) else Icon(if (state.dryRun) Icons.Outlined.Science else Icons.Filled.Security, null); Spacer(Modifier.width(10.dp)); Text(if (state.operationInProgress) t("Đang xử lý…", "Working…") else if (state.dryRun) t("Chạy thử an toàn", "Safe dry run") else t("Sao lưu và áp dụng", "Back up and apply"), fontWeight = FontWeight.SemiBold) } }
-    if (dryRunDone) item {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(t("Chạy thử xong: chưa có gì bị thay đổi.", "Dry run done: nothing has changed."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Button(onApplyForReal, Modifier.fillMaxWidth().height(54.dp), enabled = !state.operationInProgress, shape = RoundedCornerShape(16.dp), colors = ButtonDefaults.buttonColors(containerColor = Mint)) { Icon(Icons.Filled.Security, null); Spacer(Modifier.width(10.dp)); Text(t("Áp dụng thật", "Apply for real"), fontWeight = FontWeight.SemiBold) }
-        }
-    }
+    if (dryRunDone) item { Text(t("Chạy thử xong: chưa có gì bị thay đổi. Bấm «Áp dụng thật» ở dưới để làm thật.", "Dry run done: nothing has changed. Tap \"Apply for real\" below to do it."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     if (state.results.isNotEmpty()) item { Text(t("Kết quả", "Results"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp)) }
     items(state.results) { result -> OperationResultCard(result, state.apps.firstOrNull { it.packageName == result.packageName }?.label) }
 }
@@ -632,7 +736,7 @@ private fun operationDisplayName(id: String) = when (id) {
 
 @Composable
 private fun HistoryScreen(state: UiState, restore: (OptimizationSession) -> Unit) = LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-    item { ScreenHeader(t("Lịch sử sao lưu", "Backup history"), t("Khôi phục từng phiên tối ưu về đúng trạng thái đã ghi nhận.", "Restore each optimization session to the exact recorded state.")) }
+    item { Text(t("Khôi phục từng phiên tối ưu về đúng trạng thái đã ghi nhận.", "Restore each optimization session to the exact recorded state."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     if (state.history.isEmpty()) item { EmptyState(Icons.Outlined.History, t("Chưa có bản sao lưu", "No backups yet"), t("Bản sao lưu sẽ xuất hiện trước lần thay đổi thật đầu tiên.", "Backups appear before the first real change.")) }
     items(state.history, key = { it.sessionId }) { session -> OutlinedCard(colors = CardDefaults.outlinedCardColors(containerColor = Color.White)) { Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Outlined.Backup, null, tint = Indigo); Spacer(Modifier.width(12.dp)); Column(Modifier.weight(1f)) { Text(t("Phiên ${session.sessionId.take(8)}", "Session ${session.sessionId.take(8)}"), fontWeight = FontWeight.SemiBold); Text(t("${session.snapshots.size} trạng thái • định dạng ${session.schemaVersion}", "${session.snapshots.size} states • format ${session.schemaVersion}"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }; TextButton({ restore(session) }) { Text(t("Khôi phục", "Restore")) } } } }
 }
@@ -641,12 +745,11 @@ private fun HistoryScreen(state: UiState, restore: (OptimizationSession) -> Unit
 private fun EmptyState(icon: ImageVector, title: String, text: String, color: Color = Indigo) = Column(Modifier.fillMaxWidth().padding(vertical = 42.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) { Surface(color = color.copy(alpha = .08f), shape = RoundedCornerShape(20.dp)) { Icon(icon, null, Modifier.padding(16.dp).size(30.dp), tint = color) }; Text(title, fontWeight = FontWeight.SemiBold); Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
 
 @Composable
-private fun SettingsScreen(state: UiState, vm: MainViewModel, onAurogon: (Boolean) -> Unit) = LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+private fun SettingsScreen(state: UiState, vm: MainViewModel, onResetAll: (Boolean) -> Unit, onAurogon: (Boolean) -> Unit) = LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
     item { ScreenHeader(t("Cài đặt", "Settings"), t("Điều khiển nâng cao và các bước HyperOS cần người dùng xác nhận.", "Advanced controls and the HyperOS steps that need your confirmation.")) }
     item { LanguageCard(onChanged = vm::refresh) }
     item { MaintenanceCard(state, vm) }
     item { SetupCard(state, vm) }
-    item { AssistantGuardCard(state, vm) }
     item { SettingsToggle(Icons.Outlined.ScreenLockPortrait, t("Giữ allowlist Aurogon khi tắt màn hình", "Keep the Aurogon allowlist while the screen is off"), t("Làm mới sau 40 giây, 2 phút rồi mỗi 10 phút; chạy dịch vụ nền, hơi tốn pin", "Refreshes after 40 seconds, 2 minutes, then every 10 minutes; runs a background service, uses a little battery"), state.aurogonKeepAlive, onAurogon) }
     item { SettingsToggle(Icons.Outlined.Tune, t("Tùy chọn nâng cao", "Advanced options"), t("Mở các can thiệp không cần thiết cho mọi ứng dụng", "Unlocks changes most apps do not need"), state.advanced, vm::setAdvanced) }
     if (state.advanced) {
@@ -667,6 +770,8 @@ private fun SettingsScreen(state: UiState, vm: MainViewModel, onAurogon: (Boolea
         item { SettingsToggle(Icons.Outlined.Memory, t("AppOps chạy nền mạnh", "Aggressive background AppOps"), t("WAKE_LOCK, foreground service và exact alarm", "WAKE_LOCK, foreground service and exact alarm"), state.aggressiveAppOps, vm::setAggressiveAppOps) }
         item { SettingsToggle(Icons.Outlined.BatteryAlert, t("Profile toàn hệ thống — hao pin", "System-wide profile — drains battery"), t("Tắt App Standby/freezer, giữ mobile data và Wi-Fi hoạt động", "Turns off App Standby/freezer, keeps mobile data and Wi-Fi active"), state.aggressiveSystemProfile, vm::setAggressiveSystemProfile) }
     }
+    item { ResetSection(state.uid == 2000, state.operationInProgress, onResetAll) }
+    item { Spacer(Modifier.height(16.dp)) }
 }
 
 /**
@@ -820,7 +925,7 @@ private fun AssistantGuardCard(state: UiState, vm: MainViewModel) = ElevatedCard
             // Without Shizuku, switching between already-set-up assistants goes through the system picker.
             val viaSystem = state.uid != 2000 && guard?.setUp == true && !target.isXiaoAi
             Button({ vm.applyAssistant(target) }, Modifier.fillMaxWidth(), enabled = !state.operationInProgress && (state.uid == 2000 || viaSystem)) { Text(if (target.packageName == current) t("Áp dụng lại ${target.label}", "Apply ${target.label} again") else t("Áp dụng ${target.label}", "Apply ${target.label}")) }
-            if (viaSystem) Text(t("Shizuku đang tắt: Áp dụng sẽ mở Cài đặt để chọn ${target.label} ở “Digital assistant app” (kèm trang quyền cửa sổ nền nếu cần).", "Shizuku is off: Apply opens Settings so you can pick ${target.label} under “Digital assistant app” (plus the background pop-up permission page if needed)."), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (viaSystem) Text(t("Chưa có quyền shell: Áp dụng sẽ mở Cài đặt để chọn ${target.label} ở “Digital assistant app” (kèm trang quyền cửa sổ nền nếu cần).", "Shizuku is off: Apply opens Settings so you can pick ${target.label} under “Digital assistant app” (plus the background pop-up permission page if needed)."), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         HorizontalDivider()
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -835,7 +940,7 @@ private fun AssistantGuardCard(state: UiState, vm: MainViewModel) = ElevatedCard
             Detail(t("Tự sửa lần gần nhất", "Last self-repair"), formatTime(guard.lastRun))
             guard.lastResult?.let { Text(t("Lần gần nhất: $it", "Last: $it"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
-        if (state.uid != 2000 && guard?.setUp != true) Text(t("Lần áp dụng đầu tiên cần Shizuku. Sau đó đổi giữa các AI và phần tự giữ không cần Shizuku (trừ khi đổi về Xiao AI).", "The first apply needs Shizuku. After that, switching between AIs and the guard work without Shizuku (except switching back to Xiao AI)."), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (state.uid != 2000 && guard?.setUp != true) Text(t("Lần áp dụng đầu tiên cần quyền shell. Sau đó đổi giữa các AI và phần tự giữ không cần quyền shell (trừ khi đổi về Xiao AI).", "The first apply needs Shizuku. After that, switching between AIs and the guard work without Shizuku (except switching back to Xiao AI)."), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

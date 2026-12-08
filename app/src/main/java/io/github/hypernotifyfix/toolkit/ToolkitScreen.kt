@@ -28,11 +28,11 @@ private val Amber = Color(0xFF9A6700)
 private val Rose = Color(0xFFE11D48)
 
 /**
- * "Công cụ" tab: bank-safe mode, debloat, ads, default apps and keep-alive presets.
- * [installed] lets presets show how many of their apps are on the phone; [onPreset] selects them in the Apps tab.
+ * "Công cụ" tab: bank-safe mode, debloat, ads, default apps and the power-key assistant ([assistant],
+ * which lives with the main view model).
  */
 @Composable
-fun ToolkitScreen(vm: ToolkitViewModel, installed: Set<String>, resetBusy: Boolean, onResetAll: (turnOffDeveloperOptions: Boolean) -> Unit, onPreset: (KeepAlivePreset, List<String>) -> Unit) {
+fun ToolkitScreen(vm: ToolkitViewModel, assistant: @Composable () -> Unit) {
     val state by vm.state.collectAsState()
     val context = LocalContext.current
     fun open(intent: Intent) = try { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: ActivityNotFoundException) {
@@ -40,8 +40,8 @@ fun ToolkitScreen(vm: ToolkitViewModel, installed: Set<String>, resetBusy: Boole
     }
     var confirm by remember { mutableStateOf<Pair<Boolean, List<DebloatItem>>?>(null) }
     var picking by remember { mutableStateOf<DefaultAppRole?>(null) }
+    var info by remember { mutableStateOf<DebloatItem?>(null) }
     var askBankSafe by rememberSaveable { mutableStateOf(false) }
-    var askReset by rememberSaveable { mutableStateOf(false) }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
@@ -52,28 +52,31 @@ fun ToolkitScreen(vm: ToolkitViewModel, installed: Set<String>, resetBusy: Boole
         }
         if (state.busy) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
         if (!state.shizukuReady && !state.loading) item {
-            Note(Icons.Outlined.Info, Indigo, t("Shizuku chưa chạy", "Shizuku is not running"), t("Xem được trạng thái, nhưng muốn gỡ, khôi phục hay đổi mặc định thì cần khởi động Shizuku (Trang chủ). Làm xong thì bật chế độ an toàn cho app ngân hàng ở dưới.", "You can see the status, but removing, restoring or changing defaults needs Shizuku (Home). When done, turn on bank-safe mode below."))
+            Note(Icons.Outlined.Info, Indigo, t("Chưa có quyền shell", "No shell access yet"), t("Xem được trạng thái, nhưng muốn gỡ, khôi phục hay đổi mặc định thì cần kết nối quyền shell ở Trang chủ. Làm xong thì bật chế độ an toàn cho app ngân hàng.", "You can see the status, but removing, restoring or changing defaults needs shell access (Home). When done, turn on bank-safe mode."))
         }
         item { BankSafeCard(state, onTurnOff = { askBankSafe = true }, onOpen = { open(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }) }
 
+        item { SectionTitle(t("Gỡ app rác", "Remove bloatware")) }
         DebloatGroup.entries.forEach { group ->
             val items = state.debloat.filter { it.entry.group == group }
             if (items.isNotEmpty()) item(key = group.name) {
                 DebloatCard(group, items, state.busy,
                     onRemove = { confirm = true to it },
-                    onRestore = { confirm = false to it })
+                    onRestore = { confirm = false to it },
+                    onInfo = { info = it })
             }
         }
         if (!state.loading && state.debloat.isEmpty()) item {
             Note(Icons.Outlined.CheckCircle, Mint, t("Không thấy app rác nào trong danh sách", "No bloatware from the list found"), t("Máy này không có app nào trong danh mục, hoặc bạn đã gỡ hết.", "This phone has none of the listed apps, or you already removed them all."))
         }
 
+        item { SectionTitle(t("Quảng cáo", "Ads")) }
         item { AdsCard(state, onScan = vm::scanAdChannels,
             onChannel = { item -> try { context.startActivity(vm.channelSettings(item).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: ActivityNotFoundException) { open(vm.appNotificationSettings(item.channel.packageName)) } },
             onShortcut = { open(vm.shortcutIntent(it)) }) }
+        item { SectionTitle(t("App mặc định & trợ lý", "Default apps & assistant")) }
         item { DefaultAppsCard(state, onPick = { picking = it }, onSystem = { vm.openDefaultAppsSettings(::open) }) }
-        item { KeepAliveCard(installed, onPreset) }
-        item { ResetCard(state.shizukuReady, resetBusy) { askReset = true } }
+        item { assistant() }
         item { Spacer(Modifier.height(24.dp)) }
     }
 
@@ -94,6 +97,8 @@ fun ToolkitScreen(vm: ToolkitViewModel, installed: Set<String>, resetBusy: Boole
             dismissButton = { TextButton({ confirm = null }) { Text(t("Hủy", "Cancel")) } },
         )
     }
+
+    info?.let { DebloatInfoDialog(it) { info = null } }
 
     picking?.let { role ->
         AlertDialog(
@@ -124,36 +129,6 @@ fun ToolkitScreen(vm: ToolkitViewModel, installed: Set<String>, resetBusy: Boole
         dismissButton = { TextButton({ askBankSafe = false }) { Text(t("Để sau", "Later")) } },
     )
 
-    if (askReset) {
-        var turnOff by rememberSaveable { mutableStateOf(true) }
-        AlertDialog(
-            onDismissRequest = { askReset = false },
-            icon = { Icon(Icons.Outlined.SettingsBackupRestore, null, tint = Rose) },
-            title = { Text(t("Khôi phục mọi thay đổi?", "Undo every change?")) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(t("Đưa máy về như trước khi dùng HyperOS Toolkit:", "Puts the phone back the way it was before HyperOS Toolkit:"), style = MaterialTheme.typography.bodySmall)
-                    listOf(
-                        t("Mọi app đã tối ưu thông báo về chế độ chạy nền mặc định", "Every app optimised for notifications back to default background rules"),
-                        t("Thiết lập hệ thống (chờ ứng dụng, đóng băng app, dữ liệu di động) về mặc định", "System settings (app standby, app freezer, mobile data) back to defaults"),
-                        t("Cài lại các app rác đã gỡ", "Reinstall the removed bloatware"),
-                        t("Nút nguồn quay về Xiao AI", "Power key back to Xiao AI"),
-                        t("Gỡ MILLET helper, tắt các dịch vụ giữ nền của app", "Remove the MILLET helper, stop the app's keep-alive services"),
-                        t("Thu hồi quyền sửa cài đặt bảo mật và quyền hiển thị đè của app", "Revoke the app's secure-settings and draw-over-apps permissions"),
-                    ).forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
-                    Text(t("Không đổi: trình duyệt/launcher mặc định bạn đã chọn, và các app khác bạn tự cài (Shizuku, auto clicker…). App ngân hàng có thể chặn vì chính các app đó.", "Unchanged: the browser/launcher you picked, and other apps you installed yourself (Shizuku, auto clickers…). Banking apps may block the phone because of those."), style = MaterialTheme.typography.bodySmall, color = Amber)
-                    Row(Modifier.fillMaxWidth().clickable { turnOff = !turnOff }.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = turnOff, onCheckedChange = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text(t("Xong thì tắt Tùy chọn nhà phát triển (Shizuku sẽ dừng)", "Then turn off Developer options (Shizuku stops)"), style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            },
-            confirmButton = { Button({ askReset = false; onResetAll(turnOff) }, colors = ButtonDefaults.buttonColors(containerColor = Rose)) { Text(t("Khôi phục", "Undo all")) } },
-            dismissButton = { TextButton({ askReset = false }) { Text(t("Hủy", "Cancel")) } },
-        )
-    }
-
     LaunchedEffect(Unit) { vm.refresh() }
 }
 
@@ -183,11 +158,15 @@ private fun BankSafeCard(state: ToolkitState, onTurnOff: () -> Unit, onOpen: () 
 }
 
 @Composable
-private fun DebloatCard(group: DebloatGroup, items: List<DebloatItem>, busy: Boolean, onRemove: (List<DebloatItem>) -> Unit, onRestore: (List<DebloatItem>) -> Unit) {
+private fun DebloatCard(group: DebloatGroup, items: List<DebloatItem>, busy: Boolean, onRemove: (List<DebloatItem>) -> Unit, onRestore: (List<DebloatItem>) -> Unit, onInfo: (DebloatItem) -> Unit) {
     var picked by rememberSaveable(group) { mutableStateOf(setOf<String>()) }
     var expanded by rememberSaveable(group) { mutableStateOf(group == DebloatGroup.ADS) }
     val installed = items.filter { it.installed }
+    val removable = installed.filter { !it.blocked }
+    val locked = installed.filter { it.blocked }
     val removed = items.filter { !it.installed }
+    // A package that got removed or locked since it was ticked must not stay ticked.
+    val livePicked = picked.filter { pkg -> removable.any { it.entry.packageName == pkg } }.toSet()
     val icon = when (group) { DebloatGroup.ADS -> Icons.Outlined.Block; DebloatGroup.BLOAT -> Icons.Outlined.CleaningServices; DebloatGroup.CHINA -> Icons.Outlined.Language }
     ElevatedCard(colors = CardDefaults.elevatedCardColors(containerColor = Color.White)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -195,38 +174,76 @@ private fun DebloatCard(group: DebloatGroup, items: List<DebloatItem>, busy: Boo
                 Icon(icon, null, tint = Indigo)
                 Column(Modifier.weight(1f)) {
                     Text(group.title.toString(), fontWeight = FontWeight.Bold)
-                    Text(t("${installed.size} đang có · ${removed.size} đã gỡ", "${installed.size} present · ${removed.size} removed"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(buildList {
+                        add(t("${removable.size} gỡ được", "${removable.size} removable"))
+                        if (locked.isNotEmpty()) add(t("${locked.size} bị khoá", "${locked.size} locked"))
+                        add(t("${removed.size} đã gỡ", "${removed.size} removed"))
+                    }.joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null)
             }
             Text(group.subtitle.toString(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            val safeInstalled = installed.filter { it.entry.safety == Safety.SAFE }
+            val safeRemovable = removable.filter { it.entry.safety == Safety.SAFE }
             if (!expanded) {
-                if (safeInstalled.isNotEmpty()) FilledTonalButton({ onRemove(safeInstalled) }, enabled = !busy) { Text(t("Gỡ ${safeInstalled.size} mục an toàn", "Remove ${safeInstalled.size} safe items")) }
+                if (safeRemovable.isNotEmpty()) FilledTonalButton({ onRemove(safeRemovable) }, enabled = !busy) { Text(t("Gỡ ${safeRemovable.size} mục an toàn", "Remove ${safeRemovable.size} safe items")) }
                 return@Column
+            }
+            if (locked.isNotEmpty()) Surface(color = Amber.copy(alpha = .08f), shape = RoundedCornerShape(12.dp)) {
+                Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Outlined.Lock, null, tint = Amber, modifier = Modifier.size(18.dp))
+                    Text(t("HyperOS trên máy này chặn gỡ app hệ thống bằng quyền shell, chỉ root mới gỡ được. Với app quảng cáo, dùng mục «Tắt quảng cáo» bên dưới.", "This phone's HyperOS blocks removing system apps with shell access; only root can. For ad apps, use \"Turn off ads\" below."), style = MaterialTheme.typography.labelSmall, color = Amber)
+                }
             }
             items.forEach { item ->
                 val pkg = item.entry.packageName
-                Row(Modifier.fillMaxWidth().clickable(enabled = item.installed) { picked = if (pkg in picked) picked - pkg else picked + pkg }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (item.installed) Checkbox(checked = pkg in picked, onCheckedChange = null) else Icon(Icons.Outlined.CheckCircle, t("Đã gỡ", "Removed"), tint = Mint, modifier = Modifier.size(24.dp))
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(item.entry.label.toString(), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                        Text(pkg, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        item.entry.note?.let { Text("⚠ $it", style = MaterialTheme.typography.labelSmall, color = Amber) }
-                        if (item.installed && !item.system) Text(t("Không phải app hệ thống: gỡ xong muốn dùng lại phải cài từ cửa hàng", "Not a system app: after removing it, reinstall from a store to use it again"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val canPick = item.installed && !item.blocked
+                Row(Modifier.fillMaxWidth().clickable(enabled = canPick) { picked = if (pkg in livePicked) livePicked - pkg else livePicked + pkg }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    when {
+                        !item.installed -> Icon(Icons.Outlined.CheckCircle, t("Đã gỡ", "Removed"), tint = Mint, modifier = Modifier.padding(horizontal = 12.dp).size(24.dp))
+                        item.blocked -> Icon(Icons.Outlined.Lock, t("Bị HyperOS khoá", "Locked by HyperOS"), tint = MaterialTheme.colorScheme.outline, modifier = Modifier.padding(horizontal = 12.dp).size(22.dp))
+                        else -> Checkbox(checked = pkg in livePicked, onCheckedChange = null, modifier = Modifier.padding(horizontal = 12.dp))
                     }
+                    Column(Modifier.weight(1f)) {
+                        Text(item.entry.label.toString(), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = if (item.blocked) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+                        when {
+                            !item.installed -> Text(t("Đã gỡ khỏi máy", "Removed from the phone"), style = MaterialTheme.typography.labelSmall, color = Mint)
+                            item.blocked -> Text(t("HyperOS không cho gỡ", "HyperOS won't remove it"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+                            item.entry.safety == Safety.CAUTION -> Text(t("⚠ Đọc kỹ trước khi gỡ", "⚠ Read before removing"), style = MaterialTheme.typography.labelSmall, color = Amber)
+                        }
+                    }
+                    IconButton({ onInfo(item) }) { Icon(Icons.Outlined.Info, t("Đây là app gì?", "What is this app?"), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                     if (!item.installed) TextButton({ onRestore(listOf(item)) }, enabled = !busy) { Text(t("Khôi phục", "Restore")) }
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (picked.isNotEmpty()) Button({ onRemove(installed.filter { it.entry.packageName in picked }); picked = emptySet() }, enabled = !busy) { Text(t("Gỡ ${picked.size} app", "Remove ${picked.size} apps")) }
-                else if (safeInstalled.isNotEmpty()) FilledTonalButton({ onRemove(safeInstalled) }, enabled = !busy) { Text(t("Gỡ ${safeInstalled.size} mục an toàn", "Remove ${safeInstalled.size} safe items")) }
+                if (livePicked.isNotEmpty()) Button({ onRemove(removable.filter { it.entry.packageName in livePicked }); picked = emptySet() }, enabled = !busy) { Text(t("Gỡ ${livePicked.size} app", "Remove ${livePicked.size} apps")) }
+                else if (safeRemovable.isNotEmpty()) FilledTonalButton({ onRemove(safeRemovable) }, enabled = !busy) { Text(t("Gỡ ${safeRemovable.size} mục an toàn", "Remove ${safeRemovable.size} safe items")) }
                 if (removed.size > 1) OutlinedButton({ onRestore(removed) }, enabled = !busy) { Text(t("Khôi phục tất cả", "Restore all")) }
             }
         }
     }
 }
+
+@Composable
+private fun DebloatInfoDialog(item: DebloatItem, onDismiss: () -> Unit) = AlertDialog(
+    onDismissRequest = onDismiss,
+    icon = { Icon(Icons.Outlined.Info, null, tint = Indigo) },
+    title = { Text(item.entry.label.toString()) },
+    text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(item.entry.packageName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text((DebloatCatalog.about(item.entry.packageName) ?: item.entry.label).toString(), style = MaterialTheme.typography.bodyMedium)
+            item.entry.note?.let { Text("⚠ $it", style = MaterialTheme.typography.bodySmall, color = Amber) }
+            Text(when {
+                !item.installed -> t("Trạng thái: đã gỡ cho người dùng này. Bấm Khôi phục để cài lại từ bản có sẵn trong máy.", "Status: removed for this user. Tap Restore to reinstall it from the copy on the phone.")
+                item.blocked -> t("Trạng thái: HyperOS chặn gỡ app hệ thống này bằng quyền shell. Chỉ máy đã root mới gỡ được.", "Status: HyperOS blocks removing this system app with shell access. Only a rooted phone can remove it.")
+                item.system -> t("Trạng thái: app hệ thống, gỡ xong có thể khôi phục bằng một nút.", "Status: a system app; after removing it, one tap brings it back.")
+                else -> t("Trạng thái: không phải app hệ thống. Gỡ xong muốn dùng lại phải cài từ cửa hàng.", "Status: not a system app. After removing it, reinstall it from a store to use it again.")
+            }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    },
+    confirmButton = { TextButton(onDismiss) { Text(t("Đóng", "Close")) } },
+)
 
 @Composable
 private fun AdsCard(state: ToolkitState, onScan: () -> Unit, onChannel: (AdChannelItem) -> Unit, onShortcut: (AdShortcut) -> Unit) = ElevatedCard(colors = CardDefaults.elevatedCardColors(containerColor = Color.White)) {
@@ -281,7 +298,7 @@ private fun DefaultAppsCard(state: ToolkitState, onPick: (DefaultAppRole) -> Uni
             Icon(Icons.Outlined.SwapHoriz, null, tint = Indigo)
             Text(t("App mặc định", "Default apps"), fontWeight = FontWeight.Bold)
         }
-        Text(t("Đặt trình duyệt và launcher mặc định, kể cả khi HyperOS khoá lựa chọn. Trợ lý AI cho nút nguồn nằm ở tab Cài đặt.", "Set the default browser and launcher, even when HyperOS locks the choice. The power-key AI assistant is in the Settings tab."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(t("Đặt trình duyệt và launcher mặc định, kể cả khi HyperOS khoá lựa chọn.", "Set the default browser and launcher, even when HyperOS locks the choice."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         state.roles.forEach { role ->
             val current = role.choices.firstOrNull { it.packageName == role.current }?.label ?: t("Chưa chọn", "Not set")
             Row(Modifier.fillMaxWidth().clickable(enabled = role.choices.isNotEmpty() && !state.busy) { onPick(role) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -297,24 +314,43 @@ private fun DefaultAppsCard(state: ToolkitState, onPick: (DefaultAppRole) -> Uni
 }
 
 @Composable
-private fun KeepAliveCard(installed: Set<String>, onPreset: (KeepAlivePreset, List<String>) -> Unit) = ElevatedCard(colors = CardDefaults.elevatedCardColors(containerColor = Color.White)) {
-    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Icon(Icons.Outlined.Bolt, null, tint = Indigo)
-            Text(t("Giữ app chạy nền", "Keep apps running in the background"), fontWeight = FontWeight.Bold)
-        }
-        Text(t("Chọn nhanh nhóm app hay bị HyperOS tắt ngầm, rồi chẩn đoán và áp dụng như bình thường.", "Quickly select a group of apps HyperOS tends to kill, then diagnose and apply as usual."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        KeepAlivePresets.all.forEach { preset ->
-            val present = preset.packages.filter { it in installed }
-            Row(Modifier.fillMaxWidth().clickable(enabled = present.isNotEmpty()) { onPreset(preset, present) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(preset.title.toString(), fontWeight = FontWeight.Medium)
-                    Text(preset.subtitle.toString(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun SectionTitle(text: String) = Text(text, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp, start = 4.dp))
+
+/** "Undo every change", shown in Settings. [onResetAll] gets whether to turn developer options off afterwards. */
+@Composable
+fun ResetSection(shellReady: Boolean, busy: Boolean, onResetAll: (turnOffDeveloperOptions: Boolean) -> Unit) {
+    var askReset by rememberSaveable { mutableStateOf(false) }
+    ResetCard(shellReady, busy) { askReset = true }
+    if (askReset) {
+        var turnOff by rememberSaveable { mutableStateOf(true) }
+        AlertDialog(
+            onDismissRequest = { askReset = false },
+            icon = { Icon(Icons.Outlined.SettingsBackupRestore, null, tint = Rose) },
+            title = { Text(t("Khôi phục mọi thay đổi?", "Undo every change?")) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(t("Đưa máy về như trước khi dùng HyperOS Toolkit:", "Puts the phone back the way it was before HyperOS Toolkit:"), style = MaterialTheme.typography.bodySmall)
+                    listOf(
+                        t("Mọi app đã tối ưu thông báo về chế độ chạy nền mặc định", "Every app optimised for notifications back to default background rules"),
+                        t("Thiết lập hệ thống (chờ ứng dụng, đóng băng app, dữ liệu di động) về mặc định", "System settings (app standby, app freezer, mobile data) back to defaults"),
+                        t("Cài lại các app rác đã gỡ", "Reinstall the removed bloatware"),
+                        t("Nút nguồn quay về Xiao AI", "Power key back to Xiao AI"),
+                        t("Gỡ MILLET helper, tắt các dịch vụ giữ nền của app", "Remove the MILLET helper, stop the app's keep-alive services"),
+                        t("Thu hồi quyền sửa cài đặt bảo mật và quyền hiển thị đè của app", "Revoke the app's secure-settings and draw-over-apps permissions"),
+                    ).forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
+                    Text(t("Không đổi: trình duyệt/launcher mặc định bạn đã chọn, và các app khác bạn tự cài (Shizuku, auto clicker…). App ngân hàng có thể chặn vì chính các app đó.", "Unchanged: the browser/launcher you picked, and other apps you installed yourself (Shizuku, auto clickers…). Banking apps may block the phone because of those."), style = MaterialTheme.typography.bodySmall, color = Amber)
+                    Row(Modifier.fillMaxWidth().clickable { turnOff = !turnOff }.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = turnOff, onCheckedChange = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(t("Xong thì tắt Tùy chọn nhà phát triển (quyền shell sẽ dừng)", "Then turn off Developer options (shell access stops)"), style = MaterialTheme.typography.bodySmall)
+                    }
                 }
-                Text(if (present.isEmpty()) t("Không có", "None") else t("Chọn ${present.size}", "Select ${present.size}"), color = if (present.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else Indigo, fontWeight = FontWeight.SemiBold)
-            }
-        }
+            },
+            confirmButton = { Button({ askReset = false; onResetAll(turnOff) }, colors = ButtonDefaults.buttonColors(containerColor = Rose)) { Text(t("Khôi phục", "Undo all")) } },
+            dismissButton = { TextButton({ askReset = false }) { Text(t("Hủy", "Cancel")) } },
+        )
     }
+
 }
 
 @Composable
@@ -328,7 +364,7 @@ private fun ResetCard(shizukuReady: Boolean, busy: Boolean, onReset: () -> Unit)
         }
         Text(t("Hoàn tác tất cả những gì app đã làm với máy: sửa thông báo, app đã gỡ, trợ lý AI, quyền của app. Dùng khi app ngân hàng báo thiết bị không an toàn.", "Undoes everything the app did to the phone: notification fixes, removed apps, AI assistant, the app's permissions. Use it when a banking app says the device is unsafe."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (!shizukuReady) Text(t("Cần Shizuku đang chạy.", "Needs Shizuku running."), style = MaterialTheme.typography.labelMedium, color = Amber)
+        if (!shizukuReady) Text(t("Cần quyền shell (Gỡ lỗi không dây hoặc Shizuku).", "Needs shell access (Wireless debugging or Shizuku)."), style = MaterialTheme.typography.labelMedium, color = Amber)
         OutlinedButton(onReset, enabled = shizukuReady && !busy, border = BorderStroke(1.dp, Rose.copy(alpha = .6f))) { Text(t("Khôi phục…", "Undo all…"), color = Rose) }
     }
 }

@@ -24,7 +24,7 @@ import io.github.hypernotifyfix.core.system.AutostartState
 import io.github.hypernotifyfix.core.system.FcmState
 
 /** Tab indices of the bottom navigation, used by guide shortcuts. */
-object GuideTab { const val HOME = 0; const val APPS = 1; const val PREVIEW = 2; const val HISTORY = 3; const val SETTINGS = 4 }
+object GuideTab { const val HOME = 0; const val APPS = 1; const val PREVIEW = 2; const val HISTORY = 3; const val SETTINGS = 4; const val TOOLS = 5 }
 
 private data class GuideStep(
     val icon: ImageVector,
@@ -38,19 +38,19 @@ private data class GuideStep(
 
 private fun guideSteps(state: UiState) = listOf(
     GuideStep(
-        Icons.Outlined.Adb, t("1. Khởi động Shizuku", "1. Start Shizuku"), t("Cần cho bước kiểm tra, áp dụng và cài helper", "Needed to check, apply and install the helper"),
+        Icons.Outlined.Adb, t("1. Kết nối quyền shell", "1. Connect shell access"), t("Cần cho bước kiểm tra, áp dụng và cài helper", "Needed to check, apply and install the helper"),
         listOf(
-            t("Cài Shizuku, bật Tùy chọn nhà phát triển → Gỡ lỗi không dây.", "Install Shizuku, then turn on Developer options → Wireless debugging."),
-            t("Trong Shizuku chọn “Ghép nối”, nhập mã ghép nối, rồi bấm “Bắt đầu”.", "In Shizuku choose “Pairing”, enter the pairing code, then tap “Start”."),
-            t("Quay lại HyperOS Toolkit và cấp quyền khi được hỏi. Trang chủ phải hiện “Đã kết nối”.", "Come back to HyperOS Toolkit and grant permission when asked. Home must show “Connected”."),
-            t("Shizuku sẽ dừng sau mỗi lần khởi động lại máy; chỉ cần bật lại khi muốn đổi cấu hình.", "Shizuku stops after every reboot; start it again only when you want to change something.")
+            t("Bật Tùy chọn nhà phát triển và kết nối Wi‑Fi. Ở Trang chủ, thẻ «Quyền shell» bấm «Ghép đôi Gỡ lỗi không dây».", "Turn on Developer options and connect to Wi‑Fi. On Home, in the \"Shell access\" card, tap \"Pair Wireless debugging\"."),
+            t("Trong Gỡ lỗi không dây chọn “Ghép nối thiết bị bằng mã ghép nối”, rồi kéo thông báo của app xuống, bấm “Nhập mã” và gõ 6 số.", "In Wireless debugging choose “Pair device with pairing code”, then pull down the app's notification, tap “Enter code” and type the 6 digits."),
+            t("Quay lại HyperOS Toolkit. Thẻ «Quyền shell» phải hiện “Đã kết nối”. Đã quen Shizuku thì bấm chữ “Shizuku” trên thẻ để dùng nó thay.", "Come back to HyperOS Toolkit. The \"Shell access\" card must show “Connected”. If you already use Shizuku, tap “Shizuku” on the card instead."),
+            t("Chỉ ghép đôi một lần. Sau khi khởi động lại, bật lại Gỡ lỗi không dây khi muốn đổi cấu hình.", "Pair only once. After a reboot, turn Wireless debugging back on when you want to change something.")
         ),
         done = state.uid == 2000, action = t("Mở Trang chủ", "Open Home") to GuideTab.HOME
     ),
     GuideStep(
         Icons.Outlined.Apps, t("2. Chọn ứng dụng bị trễ thông báo", "2. Pick the apps with late notifications"), t("Ví dụ Messenger, Zalo, Gmail, ngân hàng", "For example Messenger, Zalo, Gmail, banking"),
         listOf(
-            t("Vào tab Ứng dụng, tìm và chọn những app hay nhận thông báo chậm.", "In the Apps tab, find and select the apps whose notifications arrive late."),
+            t("Vào tab Thông báo → Chọn app, tìm và chọn những app hay nhận thông báo chậm (hoặc dùng «Chọn nhanh»).", "In Notifications → Apps, find and select the apps whose notifications arrive late (or use \"Quick pick\")."),
             t("Google Play services và Google Services Framework luôn được kiểm tra kèm, vì mọi thông báo FCM đều đi qua chúng.", "Google Play services and Google Services Framework are always checked too, because every FCM notification goes through them."),
             t("Danh sách đã chọn cũng là danh sách được bảo vệ tự động sau khi khởi động lại.", "The selected apps are also the ones protected automatically after reboots.")
         ),
@@ -59,19 +59,19 @@ private fun guideSteps(state: UiState) = listOf(
     GuideStep(
         Icons.Outlined.HealthAndSafety, t("3. Chạy kiểm tra và xem trước", "3. Run the check and preview"), t("Không thay đổi gì cho tới khi bạn xác nhận", "Nothing changes until you confirm"),
         listOf(
-            t("Ở Trang chủ bấm “Chạy kiểm tra”. App đọc trạng thái Doze, AppOps, App Standby và whitelist MILLET.", "On Home tap “Run check”. The app reads Doze, AppOps, App Standby and the MILLET whitelist."),
-            t("Tab Xem trước liệt kê từng giới hạn, giá trị hiện tại và giá trị mới.", "The Preview tab lists each restriction with its current and new value."),
-            t("Nếu Xem trước báo “Đã ở trạng thái tối ưu” thì không còn gì cần sửa, nên cũng không có nút áp dụng.", "If Preview says “Already optimal”, nothing needs fixing, so there is no apply button."),
+            t("Bấm “Kiểm tra” ở thanh dưới cùng. App đọc trạng thái Doze, AppOps, App Standby và whitelist MILLET.", "Tap “Check” in the bottom bar. The app reads Doze, AppOps, App Standby and the MILLET whitelist."),
+            t("Trang Áp dụng liệt kê từng giới hạn, giá trị hiện tại và giá trị mới.", "The Apply page lists each restriction with its current and new value."),
+            t("Nếu trang Áp dụng báo “Đã ở trạng thái tối ưu” thì không còn gì cần sửa, nên cũng không có nút áp dụng.", "If the Apply page says “Already optimal”, nothing needs fixing, so there is no apply button."),
             t("Bấm “Chạy thử an toàn” để mô phỏng trước; xong sẽ hiện nút “Áp dụng thật” để làm thật.", "Tap “Safe dry run” to simulate first; then “Apply for real” appears.")
         ),
-        done = state.diagnosticCompleted, action = t("Mở Xem trước", "Open Preview") to GuideTab.PREVIEW
+        done = state.diagnosticCompleted, action = t("Mở trang Áp dụng", "Open Apply") to GuideTab.PREVIEW
     ),
     GuideStep(
         Icons.Outlined.Backup, t("4. Áp dụng và khôi phục", "4. Apply and restore"), t("Mọi thay đổi đều được sao lưu và đọc lại để xác minh", "Every change is backed up and read back to verify"),
         listOf(
             t("Không có nút sao lưu riêng: bấm “Áp dụng thật” là app tự sao lưu trạng thái gốc rồi mới ghi, sau đó đọc lại từng thay đổi. Nếu một mục không khớp, các mục trước đó được hoàn tác.", "There is no separate backup button: “Apply for real” backs up the original state before writing, then reads back every change. If one item does not match, the earlier ones are undone."),
-            t("Mỗi lần áp dụng thành một phiên trong tab Lịch sử; bấm “Khôi phục” để trả đúng trạng thái trước phiên đó.", "Each apply becomes a session in the History tab; tap “Restore” to return to the exact state before that session."),
-            t("Trong tab Ứng dụng → Đã tối ưu, bấm “Khôi phục” cạnh từng app để trả app đó về cài đặt gốc và bỏ chọn nó.", "In Apps → Optimized, tap “Restore” next to an app to return it to its original settings and deselect it."),
+            t("Mỗi lần áp dụng thành một phiên trong Thông báo → Lịch sử; bấm “Khôi phục” để trả đúng trạng thái trước phiên đó.", "Each apply becomes a session in Notifications → History; tap “Restore” to return to the exact state before that session."),
+            t("Trong Thông báo → Chọn app → Đã tối ưu, bấm “Khôi phục” cạnh từng app để trả app đó về cài đặt gốc và bỏ chọn nó.", "In Notifications → Apps → Optimized, tap “Restore” next to an app to return it to its original settings and deselect it."),
             t("App đã tối ưu sẵn từ trước (ví dụ sau khi gỡ và cài lại HyperOS Toolkit) không có bản sao lưu: “Khôi phục” sẽ đưa app về mặc định Android.", "Apps optimized earlier (for example before reinstalling HyperOS Toolkit) have no backup: “Restore” resets them to Android defaults.")
         ),
         done = state.allOptimized.isNotEmpty(), action = t("Mở Lịch sử", "Open History") to GuideTab.HISTORY
@@ -117,19 +117,19 @@ private fun guideSteps(state: UiState) = listOf(
     GuideStep(
         Icons.Outlined.Mic, t("9. Chọn trợ lý AI cho nút nguồn", "9. Choose the AI assistant for the power key"), "Gemini, Claude, ChatGPT… thay cho Xiao AI",
         listOf(
-            t("Trong Cài đặt, thẻ “Trợ lý AI cho nút nguồn” liệt kê mọi app trợ lý đã cài. Chọn một app rồi bấm “Áp dụng” (cần Shizuku).", "In Settings, the “Power-key AI assistant” card lists every installed assistant. Pick one and tap “Apply” (needs Shizuku)."),
+            t("Trong tab Công cụ, thẻ “Trợ lý AI cho nút nguồn” liệt kê mọi app trợ lý đã cài. Chọn một app rồi bấm “Áp dụng” (cần quyền shell).", "In the Tools tab, the “Power-key AI assistant” card lists every installed assistant. Pick one and tap “Apply” (needs shell access)."),
             t("Áp dụng sẽ cấp micro và quyền mở cửa sổ khi chạy nền (Xiaomi chặn Claude, ChatGPT… nếu thiếu), đặt app làm trợ lý, đổi hành động giữ nút nguồn, tắt Xiao AI và bật “Tự giữ sau khi khởi động lại”.", "Apply grants the microphone and the background pop-up permission (Xiaomi blocks Claude, ChatGPT… without it), makes the app the assistant, changes the power-key long press, turns off Xiao AI and turns on “Keep after reboot”."),
             t("HyperOS CN xóa dịch vụ trợ lý sau mỗi lần khởi động; phần tự giữ đặt lại ngay khi mở khóa, không cần Shizuku.", "HyperOS China clears the assistant service on every boot; the guard sets it again as soon as you unlock, without Shizuku."),
             t("Muốn quay về Xiao AI: chọn Xiao AI rồi bấm Áp dụng.", "To go back to Xiao AI: pick Xiao AI and tap Apply.")
         ),
-        done = state.assistantGuard?.let { it.enabled && it.healthy }, action = t("Mở Cài đặt", "Open Settings") to GuideTab.SETTINGS
+        done = state.assistantGuard?.let { it.enabled && it.healthy }, action = t("Mở Công cụ", "Open Tools") to GuideTab.TOOLS
     ),
     GuideStep(
         Icons.AutoMirrored.Outlined.HelpOutline, t("Câu hỏi thường gặp", "FAQ"), t("Giới hạn của app", "What the app cannot do"),
         listOf(
             t("Có bảo đảm thông báo đến tức thì không? Không. Còn phụ thuộc máy chủ gửi, độ ưu tiên FCM, mạng và cách ROM xử lý.", "Are instant notifications guaranteed? No. They also depend on the sender's server, FCM priority, the network and the ROM."),
             t("Sau khi cập nhật HyperOS cần làm gì? Mở app và chạy kiểm tra lại; bằng chứng tự sửa của helper được đặt lại cho bản ROM mới.", "What to do after a HyperOS update? Open the app and run the check again; the helper's self-repair evidence is reset for the new ROM."),
-            t("Gỡ HyperOS Toolkit có trả lại cài đặt cũ không? Không, và bản sao lưu cũng mất theo app. Hãy khôi phục toàn bộ trong tab Ứng dụng và gỡ helper trước khi gỡ app. Cập nhật (cài đè) thì giữ nguyên.", "Does uninstalling HyperOS Toolkit restore the old settings? No, and the backups go with the app. Restore everything in the Apps tab and remove the helper before uninstalling. Updating (installing over it) keeps everything."),
+            t("Gỡ HyperOS Toolkit có trả lại cài đặt cũ không? Không, và bản sao lưu cũng mất theo app. Hãy khôi phục toàn bộ trong Thông báo → Chọn app và gỡ helper trước khi gỡ app. Cập nhật (cài đè) thì giữ nguyên.", "Does uninstalling HyperOS Toolkit restore the old settings? No, and the backups go with the app. Restore everything in Notifications → Apps and remove the helper before uninstalling. Updating (installing over it) keeps everything."),
             t("Có cần root không? Không. Shizuku chỉ cần cho các thao tác có quyền shell.", "Is root needed? No. Shizuku is only needed for actions that require shell access.")
         )
     ),

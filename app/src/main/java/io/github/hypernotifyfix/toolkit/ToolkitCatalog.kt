@@ -86,6 +86,72 @@ object DebloatCatalog {
         DebloatEntry("com.baidu.input_mi", Txt("Bàn phím Baidu", "Baidu keyboard"), DebloatGroup.CHINA, Safety.CAUTION, KEYBOARD),
     )
     val byPackage = entries.associateBy { it.packageName }
+
+    /** What each app does, for the ⓘ button. Falls back to the label for entries without a text. */
+    fun about(packageName: String): Txt? = ABOUT[packageName]
+
+    private val ABOUT = mapOf(
+        "com.miui.msa.global" to Txt("Dịch vụ quảng cáo của Xiaomi (bản quốc tế). Nó chèn quảng cáo vào app hệ thống như Bảo mật, Quản lý file, Nhạc. Gỡ thì hầu hết quảng cáo biến mất.", "Xiaomi's ad service (global ROM). It injects ads into system apps such as Security, File Manager and Music. Removing it gets rid of most of them."),
+        "com.miui.systemAdSolution" to Txt("Dịch vụ quảng cáo của Xiaomi (bản Trung Quốc), làm cùng việc với MSA: hiện quảng cáo và màn hình chờ quảng cáo trong app hệ thống.", "Xiaomi's ad service (China ROM), same job as MSA: ads and splash ads inside system apps."),
+        "com.miui.analytics" to Txt("Thu thập thống kê sử dụng và gửi về Xiaomi, cũng dùng để nhắm quảng cáo. Không chức năng nào của máy cần nó.", "Collects usage statistics and sends them to Xiaomi, also used for ad targeting. No phone feature needs it."),
+        "com.miui.daemon" to Txt("Tiến trình nền gửi dữ liệu chẩn đoán và hiệu năng về Xiaomi.", "Background process that sends diagnostic and performance data to Xiaomi."),
+        "com.xiaomi.mipicks" to Txt("GetApps: cửa hàng app phụ, hay hiện thông báo gợi ý cài app và quảng cáo khi cài APK.", "GetApps: a secondary app store that keeps suggesting apps and shows ads when you install APKs."),
+        "com.miui.android.fashiongallery" to Txt("Hình nền màn khoá tự đổi (Glance/Carousel). Kèm tin tức và quảng cáo trên màn khoá.", "Lock screen wallpaper carousel (Glance). Comes with news and ads on the lock screen."),
+        "com.miui.hybrid" to Txt("Quick Apps: chạy \"app nhanh\" không cần cài, hay tự mở trang quảng cáo hoặc hiện thông báo khuyến mãi.", "Quick Apps: runs install-free \"instant apps\", often opens promo pages or sends promotional notifications."),
+        "com.miui.hybrid.accessory" to Txt("Phần phụ trợ của Quick Apps. Gỡ cùng Quick Apps.", "Helper for Quick Apps. Remove it together with Quick Apps."),
+        "com.miui.newhome" to Txt("Bảng tin khi vuốt trên màn hình chính, toàn tin tức và quảng cáo.", "The home screen news feed, mostly news and ads."),
+        "com.facebook.services" to Txt("Dịch vụ nền Facebook cài sẵn theo thoả thuận với hãng. App Facebook vẫn chạy bình thường khi gỡ.", "Preinstalled Facebook background service. The Facebook app keeps working without it."),
+        "com.facebook.system" to Txt("Trình cài Facebook cài sẵn, dùng để tự cài/cập nhật app Facebook.", "Preinstalled Facebook installer that installs and updates Facebook apps on its own."),
+        "com.facebook.appmanager" to Txt("Trình quản lý app Facebook cài sẵn, tự cập nhật app Facebook ngoài Play Store.", "Preinstalled Facebook app manager that updates Facebook apps outside the Play Store."),
+        "com.miui.videoplayer" to Txt("Trình xem video của Xiaomi, có nội dung đề xuất và quảng cáo. Có thể dùng VLC hoặc Google Photos thay thế.", "Xiaomi's video player, with suggested content and ads. VLC or Google Photos can replace it."),
+        "com.miui.player" to Txt("Trình nghe nhạc của Xiaomi, có quảng cáo. Gỡ nếu bạn nghe nhạc bằng app khác.", "Xiaomi's music player, with ads. Remove it if you use another music app."),
+        "com.mi.globalbrowser" to Txt("Trình duyệt Mi bản quốc tế, có bảng tin và quảng cáo.", "Mi Browser (global), with a news feed and ads."),
+        "com.android.browser" to Txt("Trình duyệt Xiaomi bản Trung Quốc, có bảng tin và quảng cáo.", "Xiaomi Browser (China), with a news feed and ads."),
+        "com.miui.yellowpage" to Txt("Danh bạ doanh nghiệp và nhận diện số lạ, chủ yếu có dữ liệu cho Trung Quốc và Ấn Độ.", "Business directory and caller ID, with data mainly for China and India."),
+        "com.xiaomi.glgm" to Txt("Trung tâm game nhỏ (Games), gợi ý game có quảng cáo.", "Small games hub that suggests games and shows ads."),
+        "com.xiaomi.gamecenter" to Txt("Trung tâm game của Xiaomi bản Trung Quốc. Không ảnh hưởng tăng tốc game (Game Turbo).", "Xiaomi's China game center. Game Turbo keeps working without it."),
+        "com.miui.bugreport" to Txt("App gửi góp ý và báo lỗi cho Xiaomi. Chỉ cần nếu bạn tham gia thử nghiệm ROM.", "Sends feedback and bug reports to Xiaomi. Only needed if you beta-test ROMs."),
+        "com.miui.compass" to Txt("App la bàn và thước thuỷ. Gỡ nếu bạn không dùng.", "Compass and level app. Remove it if you do not use it."),
+        "com.duokan.phone.remotecontroller" to Txt("Điều khiển TV, điều hoà bằng cổng hồng ngoại. Giữ lại nếu bạn hay dùng điện thoại làm remote.", "Controls TVs and air conditioners over infrared. Keep it if you use the phone as a remote."),
+        "com.miui.virtualsim" to Txt("SIM ảo/ Mi Mobile cho dữ liệu khi đi nước ngoài, chủ yếu cho thị trường Trung Quốc.", "Virtual SIM / Mi Mobile for roaming data, mainly for the Chinese market."),
+        "com.xiaomi.vipaccount" to Txt("App cộng đồng Xiaomi (diễn đàn).", "Xiaomi Community app (forums)."),
+        "com.xiaomi.shop" to Txt("App mua sắm của Xiaomi.", "Xiaomi's shopping app."),
+        "com.mipay.wallet" to Txt("Ví Mi Pay: thẻ ngân hàng, thẻ xe buýt NFC ở Trung Quốc.", "Mi Pay wallet: bank cards and NFC transit cards in China."),
+        "com.mi.android.globalminusscreen" to Txt("App Vault: màn hình tiện ích khi vuốt sang trái ở màn hình chính.", "App Vault: the widget screen when you swipe left on the home screen."),
+        "com.miui.personalassistant" to Txt("Màn hình tiện ích bên trái (bản Trung Quốc).", "The left widget screen (China ROM)."),
+        "com.miui.cleanmaster" to Txt("Trình dọn rác của Xiaomi, có quảng cáo. Android tự dọn bộ nhớ đệm nên không cần.", "Xiaomi's junk cleaner, with ads. Android clears caches on its own."),
+        "com.xiaomi.market" to Txt("Cửa hàng ứng dụng Xiaomi. Bản quốc tế có Play Store thay thế; bản Trung Quốc dùng để cập nhật app hệ thống.", "Xiaomi App Store. Global ROMs have the Play Store instead; China ROMs use it to update system apps."),
+        "com.netflix.partner.activation" to Txt("Mã kích hoạt Netflix cài sẵn theo thoả thuận với hãng.", "Netflix partner activation preinstalled by the vendor."),
+        "com.netflix.mediaclient" to Txt("Netflix cài sẵn. Cài lại từ Play Store khi cần.", "Preinstalled Netflix. Reinstall it from the Play Store if needed."),
+        "com.miui.touchassistant" to Txt("Quả cầu nổi (Quick Ball) để thao tác nhanh bằng một tay.", "Quick Ball, a floating button for one-handed shortcuts."),
+        "com.miui.phrase" to Txt("Gợi ý cụm từ nhanh khi gõ trong một số app Xiaomi.", "Quick phrase suggestions while typing in some Xiaomi apps."),
+        "com.xiaomi.mtb" to Txt("Công cụ gỡ lỗi modem dành cho kỹ thuật viên.", "Modem debugging tools for technicians."),
+        "com.xiaomi.aiasst.vision" to Txt("Trợ lý AI hình ảnh: trích chữ, dịch màn hình, tìm bằng hình.", "Visual AI assistant: text extraction, screen translation, image search."),
+        "com.xiaomi.aiservice" to Txt("Dịch vụ AI dùng chung của HyperOS cho tóm tắt, viết, dịch.", "HyperOS's shared AI service for summarising, writing and translating."),
+        "com.xiaomi.joyose" to Txt("Joyose: hồ sơ hiệu năng và nhiệt cho game và app nặng.", "Joyose: performance and thermal profiles for games and heavy apps."),
+        "com.xiaomi.ugd" to Txt("Tải driver GPU mới qua mạng.", "Downloads new GPU drivers over the air."),
+        "com.miui.cotaservice" to Txt("Tải cấu hình nhà mạng (VoLTE, APN) qua mạng.", "Downloads carrier settings (VoLTE, APN) over the air."),
+        "com.xiaomi.trustservice" to Txt("Dịch vụ bảo mật dùng cho thanh toán và xác thực sinh trắc học.", "Security service used for payments and biometric authentication."),
+        "com.taobao.taobao" to Txt("App mua sắm Taobao cài sẵn.", "Preinstalled Taobao shopping app."),
+        "com.jingdong.app.mall" to Txt("App mua sắm JD.com cài sẵn.", "Preinstalled JD.com shopping app."),
+        "com.xunmeng.pinduoduo" to Txt("App mua sắm Pinduoduo cài sẵn.", "Preinstalled Pinduoduo shopping app."),
+        "com.ss.android.ugc.aweme" to Txt("Douyin (TikTok Trung Quốc) cài sẵn.", "Preinstalled Douyin (Chinese TikTok)."),
+        "com.smile.gifmaker" to Txt("App video ngắn Kuaishou cài sẵn.", "Preinstalled Kuaishou short-video app."),
+        "com.ss.android.article.news" to Txt("App tin tức Toutiao cài sẵn.", "Preinstalled Toutiao news app."),
+        "com.baidu.searchbox" to Txt("App tìm kiếm Baidu cài sẵn.", "Preinstalled Baidu search app."),
+        "com.sina.weibo" to Txt("Mạng xã hội Weibo cài sẵn.", "Preinstalled Weibo social app."),
+        "com.zhihu.android" to Txt("App hỏi đáp Zhihu cài sẵn.", "Preinstalled Zhihu Q&A app."),
+        "com.tencent.qqlive" to Txt("App xem phim Tencent Video cài sẵn.", "Preinstalled Tencent Video app."),
+        "com.youku.phone" to Txt("App xem phim Youku cài sẵn.", "Preinstalled Youku video app."),
+        "com.qiyi.video" to Txt("App xem phim iQIYI cài sẵn.", "Preinstalled iQIYI video app."),
+        "com.dragon.read" to Txt("App đọc truyện Fanqie cài sẵn.", "Preinstalled Fanqie novel app."),
+        "com.mobiletools.systemhelper" to Txt("Dịch vụ quản lý thiết bị ẩn, cài sẵn trên một số máy xách tay.", "Hidden device-management service found on some imported phones."),
+        "com.xiaomi.registration" to Txt("Tự gửi thông tin đăng ký máy cho nhà mạng Trung Quốc.", "Sends device registration to Chinese carriers."),
+        "com.autonavi.minimap" to Txt("Bản đồ Amap cài sẵn, chủ yếu có dữ liệu Trung Quốc.", "Preinstalled Amap maps, mainly with Chinese data."),
+        "com.sohu.inputmethod.sogou.xiaomi" to Txt("Bàn phím Sogou bản Xiaomi.", "Sogou keyboard, Xiaomi edition."),
+        "com.iflytek.inputmethod.miui" to Txt("Bàn phím iFlytek bản Xiaomi.", "iFlytek keyboard, Xiaomi edition."),
+        "com.baidu.input_mi" to Txt("Bàn phím Baidu bản Xiaomi.", "Baidu keyboard, Xiaomi edition."),
+    )
 }
 
 /** Apps commonly hit by HyperOS background killing; tapping a preset pre-selects the installed ones. */
@@ -114,6 +180,13 @@ object ToolkitCommands {
 
     /** `-k` keeps data, `--user 0` leaves the APK on the system partition so it can be restored. */
     fun remove(packageName: String) = PrivilegedCommand("debloat.remove", listOf("pm", "uninstall", "-k", "--user", "0", checked(packageName)), 15_000)
+    /**
+     * HyperOS 4 (Android 17, China ROM) refuses `pm uninstall --user` and `disable-user` for system apps
+     * from the shell user; only root can. Shizuku runs as the same user, so it cannot help either.
+     */
+    fun isRomRefusal(output: String) = listOf("only root can delete system app", "Cannot disable system packages", "DELETE_FAILED_USER_RESTRICTED", "DELETE_FAILED_INTERNAL_ERROR")
+        .any { output.contains(it, ignoreCase = true) }
+
     fun restore(packageName: String) = PrivilegedCommand("debloat.restore", listOf("cmd", "package", "install-existing", checked(packageName)), 15_000)
 
     fun roleHolders(role: String) = PrivilegedCommand("role.get", listOf("cmd", "role", "get-role-holders", checkedRole(role)))

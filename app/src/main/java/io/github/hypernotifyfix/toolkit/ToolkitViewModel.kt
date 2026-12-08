@@ -19,8 +19,11 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** One catalog entry as found on this device. [installed] = installed for the current user. */
-data class DebloatItem(val entry: DebloatEntry, val installed: Boolean, val system: Boolean) {
+/**
+ * One catalog entry as found on this device. [installed] = installed for the current user.
+ * [blocked] = this ROM refused to remove it for the shell user (HyperOS 4 / Android 17 China ROMs).
+ */
+data class DebloatItem(val entry: DebloatEntry, val installed: Boolean, val system: Boolean, val blocked: Boolean = false) {
     /** A non-system app removed for the only user is gone for good and must be reinstalled from a store. */
     val restorable get() = system || !installed
 }
@@ -54,6 +57,7 @@ data class ToolkitState(
 class ToolkitViewModel(private val container: AppContainer) : ViewModel() {
     private val context: Context = container.appContext
     private val pm: PackageManager = context.packageManager
+    private val prefs = context.getSharedPreferences("debloat", Context.MODE_PRIVATE)
     private val mutable = MutableStateFlow(ToolkitState())
     val state: StateFlow<ToolkitState> = mutable
 
@@ -118,9 +122,22 @@ class ToolkitViewModel(private val container: AppContainer) : ViewModel() {
 
     // ---------- Debloat ----------
 
-    private fun readDebloat(): List<DebloatItem> = DebloatCatalog.entries.mapNotNull { entry ->
-        val info = runCatching { pm.getApplicationInfo(entry.packageName, PackageManager.MATCH_UNINSTALLED_PACKAGES) }.getOrNull() ?: return@mapNotNull null
-        DebloatItem(entry, info.flags and ApplicationInfo.FLAG_INSTALLED != 0, info.flags and ApplicationInfo.FLAG_SYSTEM != 0)
+    /** Packages the ROM refused to remove, with the ROM build they were refused on (an update may lift it). */
+    private fun blocked(): Set<String> {
+        if (prefs.getString(BLOCKED_BUILD, null) != android.os.Build.FINGERPRINT) return emptySet()
+        return prefs.getStringSet(BLOCKED, emptySet()).orEmpty()
+    }
+
+    private fun setBlocked(packages: Set<String>) =
+        prefs.edit().putString(BLOCKED_BUILD, android.os.Build.FINGERPRINT).putStringSet(BLOCKED, packages).apply()
+
+    private fun readDebloat(): List<DebloatItem> {
+        val blocked = blocked()
+        return DebloatCatalog.entries.mapNotNull { entry ->
+            val info = runCatching { pm.getApplicationInfo(entry.packageName, PackageManager.MATCH_UNINSTALLED_PACKAGES) }.getOrNull() ?: return@mapNotNull null
+            val installed = info.flags and ApplicationInfo.FLAG_INSTALLED != 0
+            DebloatItem(entry, installed, info.flags and ApplicationInfo.FLAG_SYSTEM != 0, installed && entry.packageName in blocked)
+        }
     }
 
     fun remove(packages: Collection<String>) = runPackages(packages, remove = true)
@@ -132,15 +149,28 @@ class ToolkitViewModel(private val container: AppContainer) : ViewModel() {
         mutable.update { it.copy(busy = true) }
         var ok = 0
         val failed = mutableListOf<String>()
+        val refused = mutableSetOf<String>()
+        var reason: String? = null
         for (pkg in targets) {
             val result = runCatching { container.executor.execute(if (remove) ToolkitCommands.remove(pkg) else ToolkitCommands.restore(pkg)) }.getOrNull()
             val installedNow = runCatching { pm.getApplicationInfo(pkg, PackageManager.MATCH_UNINSTALLED_PACKAGES).flags and ApplicationInfo.FLAG_INSTALLED != 0 }.getOrDefault(false)
-            if (result?.successful == true && installedNow != remove) ok++ else failed += DebloatCatalog.byPackage[pkg]?.label?.toString() ?: pkg
+            if (result?.successful == true && installedNow != remove) { ok++; continue }
+            failed += DebloatCatalog.byPackage[pkg]?.label?.toString() ?: pkg
+            val output = result?.let { "${it.stdout}\n${it.stderr}" }.orEmpty()
+            if (remove && ToolkitCommands.isRomRefusal(output)) refused += pkg
+            else if (reason == null) reason = output.lineSequence().map(String::trim).firstOrNull { it.isNotEmpty() }
+                ?: if (result == null) t("mất kết nối quyền shell", "lost shell access") else null
         }
+        if (remove) setBlocked(blocked() + refused) else setBlocked(blocked() - targets.toSet())
         val verb = if (remove) t("Đã gỡ", "Removed") else t("Đã khôi phục", "Restored")
-        mutable.update {
-            it.copy(busy = false, debloat = readDebloat(), message = if (failed.isEmpty()) "$verb $ok app" else t("$verb $ok app; lỗi: ${failed.joinToString()}", "$verb $ok apps; failed: ${failed.joinToString()}"))
+        val message = when {
+            failed.isEmpty() -> t("$verb $ok app", "$verb $ok apps")
+            refused.size == failed.size -> t(
+                "HyperOS trên máy này không cho gỡ ${refused.size} app hệ thống qua quyền shell (cần root). Đã đánh dấu khoá trong danh sách.",
+                "This phone's HyperOS does not let shell access remove ${refused.size} system apps (needs root). They are now marked as locked.")
+            else -> t("$verb $ok app; lỗi: ${failed.joinToString()}", "$verb $ok apps; failed: ${failed.joinToString()}") + (reason?.let { " ($it)" } ?: "")
         }
+        mutable.update { it.copy(busy = false, debloat = readDebloat(), message = message) }
     }
 
     // ---------- Default apps ----------
@@ -210,9 +240,14 @@ class ToolkitViewModel(private val container: AppContainer) : ViewModel() {
         return true
     }
 
+    private companion object {
+        const val BLOCKED = "blocked"
+        const val BLOCKED_BUILD = "blocked_build"
+    }
+
     private fun requireShizuku(): Boolean {
         if (state.value.shizukuReady) return true
-        mutable.update { it.copy(message = t("Cần Shizuku đang chạy: bật Gỡ lỗi không dây, khởi động Shizuku rồi mở lại tab này", "Needs Shizuku running: turn on Wireless debugging, start Shizuku, then reopen this tab")) }
+        mutable.update { it.copy(message = t("Cần quyền shell: bật Gỡ lỗi không dây (đã ghép đôi) hoặc Shizuku ở Trang chủ", "Needs shell access: turn on Wireless debugging (paired) or Shizuku on Home")) }
         return false
     }
 }
