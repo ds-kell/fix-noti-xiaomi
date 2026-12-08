@@ -67,6 +67,9 @@ fun ToolkitScreen(vm: ToolkitViewModel, installed: Set<String>, onPreset: (KeepA
             Note(Icons.Outlined.CheckCircle, Mint, t("Không thấy app rác nào trong danh sách", "No bloatware from the list found"), t("Máy này không có app nào trong danh mục, hoặc bạn đã gỡ hết.", "This phone has none of the listed apps, or you already removed them all."))
         }
 
+        item { AdsCard(state, onScan = vm::scanAdChannels,
+            onChannel = { item -> try { context.startActivity(vm.channelSettings(item).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: ActivityNotFoundException) { open(vm.appNotificationSettings(item.channel.packageName)) } },
+            onShortcut = { open(vm.shortcutIntent(it)) }) }
         item { DefaultAppsCard(state, onPick = { picking = it }, onSystem = { vm.openDefaultAppsSettings(::open) }) }
         item { KeepAliveCard(installed, onPreset) }
         item { Spacer(Modifier.height(24.dp)) }
@@ -188,6 +191,52 @@ private fun DebloatCard(group: DebloatGroup, items: List<DebloatItem>, busy: Boo
                 if (picked.isNotEmpty()) Button({ onRemove(installed.filter { it.entry.packageName in picked }); picked = emptySet() }, enabled = !busy) { Text(t("Gỡ ${picked.size} app", "Remove ${picked.size} apps")) }
                 else if (safeInstalled.isNotEmpty()) FilledTonalButton({ onRemove(safeInstalled) }, enabled = !busy) { Text(t("Gỡ ${safeInstalled.size} mục an toàn", "Remove ${safeInstalled.size} safe items")) }
                 if (removed.size > 1) OutlinedButton({ onRestore(removed) }, enabled = !busy) { Text(t("Khôi phục tất cả", "Restore all")) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdsCard(state: ToolkitState, onScan: () -> Unit, onChannel: (AdChannelItem) -> Unit, onShortcut: (AdShortcut) -> Unit) = ElevatedCard(colors = CardDefaults.elevatedCardColors(containerColor = Color.White)) {
+    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(Icons.Outlined.Campaign, null, tint = Indigo)
+            Text(t("Tắt quảng cáo mà không gỡ app", "Turn off ads without removing apps"), fontWeight = FontWeight.Bold)
+        }
+        Text(t("Tắt riêng các kênh thông báo khuyến mãi và công tắc «đề xuất» ẩn sâu trong app hệ thống. App vẫn chạy và cập nhật bình thường.", "Switch off only the promotional notification channels and the \"recommendations\" switches buried in system apps. The apps keep working and updating."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+        Text(t("Kênh thông báo quảng cáo", "Promotional notification channels"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
+        val channels = state.adChannels
+        when {
+            channels == null -> Text(if (state.shizukuReady) t("Đang quét…", "Scanning…") else t("Cần Shizuku để quét kênh thông báo.", "Scanning channels needs Shizuku."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            channels.isEmpty() -> Text(t("Không thấy kênh quảng cáo nào trong app hệ thống.", "No promotional channels found in system apps."), style = MaterialTheme.typography.bodySmall, color = Mint)
+            else -> {
+                val open = channels.count { !it.channel.muted }
+                Text(if (open == 0) t("Đã tắt hết ${channels.size} kênh.", "All ${channels.size} channels are off.") else t("Bấm «Tắt», gạt công tắc trên màn hình hiện ra rồi quay lại.", "Tap \"Turn off\", flip the switch on the screen that opens, then come back."), style = MaterialTheme.typography.bodySmall, color = if (open == 0) Mint else MaterialTheme.colorScheme.onSurfaceVariant)
+                channels.forEach { item ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(item.appLabel, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                            Text(item.title, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                        }
+                        if (item.channel.muted) Text(t("Đã tắt", "Off"), color = Mint, fontWeight = FontWeight.SemiBold)
+                        else TextButton({ onChannel(item) }) { Text(t("Tắt", "Turn off")) }
+                    }
+                }
+            }
+        }
+        if (state.shizukuReady && channels != null) TextButton(onScan, enabled = !state.busy) { Text(t("Quét lại", "Scan again")) }
+
+        if (state.adShortcuts.isNotEmpty()) {
+            Text(t("Công tắc «đề xuất» ẩn", "Hidden \"recommendations\" switches"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
+            state.adShortcuts.forEach { shortcut ->
+                Row(Modifier.fillMaxWidth().clickable { onShortcut(shortcut) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(shortcut.title.toString(), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        Text(shortcut.hint.toString(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text(t("Mở", "Open"), color = Indigo, fontWeight = FontWeight.SemiBold)
+                }
             }
         }
     }

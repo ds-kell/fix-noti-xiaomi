@@ -32,6 +32,11 @@ data class BankSafeStatus(val developerOptions: Boolean, val usbDebugging: Boole
     val safe get() = !developerOptions && !usbDebugging && !wirelessDebugging
 }
 
+data class AdChannelItem(val channel: AdChannel, val appLabel: String) {
+    /** dumpsys cuts channel names to three letters, so the id is the clearer label. */
+    val title: String get() = if (channel.isPush) t("Tin đẩy khuyến mãi (MiPush)", "Promotional push (MiPush)") else channel.channelId
+}
+
 data class ToolkitState(
     val loading: Boolean = true,
     val shizukuReady: Boolean = false,
@@ -39,6 +44,9 @@ data class ToolkitState(
     val bankSafe: BankSafeStatus? = null,
     val debloat: List<DebloatItem> = emptyList(),
     val roles: List<DefaultAppRole> = emptyList(),
+    /** null until scanned with Shizuku. */
+    val adChannels: List<AdChannelItem>? = null,
+    val adShortcuts: List<AdShortcut> = emptyList(),
     val busy: Boolean = false,
     val message: String? = null,
 )
@@ -56,13 +64,57 @@ class ToolkitViewModel(private val container: AppContainer) : ViewModel() {
     fun refresh() = viewModelScope.launch {
         val ready = container.executor.isAvailable() && container.executor.effectiveUid() == 2000
         val snapshot = withContext(Dispatchers.IO) { Triple(readDebloat(), readRoles(), readBankSafe()) }
+        val shortcuts = withContext(Dispatchers.IO) { readAdShortcuts() }
         mutable.update {
-            it.copy(loading = false, shizukuReady = ready, canWriteSecure = canWriteSecure(), debloat = snapshot.first, roles = snapshot.second, bankSafe = snapshot.third)
+            it.copy(loading = false, shizukuReady = ready, canWriteSecure = canWriteSecure(), debloat = snapshot.first, roles = snapshot.second, bankSafe = snapshot.third, adShortcuts = shortcuts)
         }
+        if (ready) scanAdChannels()
     }
 
-    /** Re-reads only what the user can change in system screens (no Shizuku round trip). */
-    fun refreshLocal() = mutable.update { it.copy(bankSafe = readBankSafe(), canWriteSecure = canWriteSecure(), roles = readRoles()) }
+    /** Re-reads what the user can change in system screens; ad channels only when they were scanned before. */
+    fun refreshLocal() {
+        mutable.update { it.copy(bankSafe = readBankSafe(), canWriteSecure = canWriteSecure(), roles = readRoles()) }
+        if (state.value.shizukuReady && state.value.adChannels != null) scanAdChannels()
+    }
+
+    // ---------- Ads: notification channels and hidden switches ----------
+
+    private fun isInstalled(pkg: String, systemOnly: Boolean = false) = runCatching {
+        val flags = pm.getApplicationInfo(pkg, 0).flags
+        flags and ApplicationInfo.FLAG_INSTALLED != 0 && (!systemOnly || flags and ApplicationInfo.FLAG_SYSTEM != 0)
+    }.getOrDefault(false)
+
+    private fun label(pkg: String) = runCatching { pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
+
+    private fun readAdShortcuts() = AdShortcuts.all.filter { isInstalled(it.packageName) }
+
+    fun scanAdChannels() = viewModelScope.launch {
+        if (!state.value.shizukuReady) return@launch
+        val result = runCatching { container.executor.execute(AdChannels.scan()) }.getOrNull()
+        if (result?.successful != true) return@launch
+        val items = withContext(Dispatchers.Default) {
+            AdChannels.parse(result.stdout) { isInstalled(it, systemOnly = true) }.map { AdChannelItem(it, label(it.packageName)) }
+                .sortedWith(compareBy({ it.channel.muted }, { it.appLabel.lowercase() }))
+        }
+        mutable.update { it.copy(adChannels = items) }
+    }
+
+    /** The system page of one channel; HyperOS opens it for any app, the user flips the switch. */
+    fun channelSettings(item: AdChannelItem): Intent = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+        .putExtra(Settings.EXTRA_APP_PACKAGE, item.channel.packageName)
+        .putExtra(Settings.EXTRA_CHANNEL_ID, item.channel.channelId)
+
+    fun appNotificationSettings(packageName: String): Intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+
+    /** The first exported settings screen of [shortcut], else the app itself, else its notification page. */
+    fun shortcutIntent(shortcut: AdShortcut): Intent {
+        for (component in shortcut.components) {
+            val name = android.content.ComponentName.unflattenFromString(component) ?: continue
+            val info = runCatching { pm.getActivityInfo(name, 0) }.getOrNull() ?: continue
+            if (info.exported && info.enabled) return Intent().setComponent(name)
+        }
+        return pm.getLaunchIntentForPackage(shortcut.packageName) ?: appNotificationSettings(shortcut.packageName)
+    }
 
     // ---------- Debloat ----------
 

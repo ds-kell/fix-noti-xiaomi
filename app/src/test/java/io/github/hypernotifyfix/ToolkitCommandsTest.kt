@@ -1,5 +1,7 @@
 package io.github.hypernotifyfix
 
+import io.github.hypernotifyfix.toolkit.AdChannels
+import io.github.hypernotifyfix.toolkit.AdShortcuts
 import io.github.hypernotifyfix.toolkit.DebloatCatalog
 import io.github.hypernotifyfix.toolkit.KeepAlivePresets
 import io.github.hypernotifyfix.toolkit.Safety
@@ -42,4 +44,40 @@ class ToolkitCommandsTest {
 
     @Test fun presetsHaveValidPackageNames() =
         assertTrue(KeepAlivePresets.all.flatMap { it.packages }.all { it.matches(Regex("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+")) })
+
+    private val dump = """
+        AppSettings: com.android.thememanager (6101)
+        mId='mipush|com.android.thememanager|109044', mName=装扮推...
+        mImportance=3
+        mId='download', mName=Dow...
+        mImportance=2
+        AppSettings: com.microsoft.office.outlook (10300)
+        mId='mipush|com.microsoft.office.outlook|105986', mName=新邮件...
+        mImportance=3
+        AppSettings: com.instagram.android (10301)
+        mId='ig_heads_up_comments', mName=Com...
+        mImportance=4
+        AppSettings: com.xiaomi.market (10120)
+        mId='market_promotion', mName=Pro...
+        mImportance=0
+        AppSettings: com.google.android.gms (10136)
+        mId='Auto lock promo', mName=The...
+        mImportance=2
+    """.trimIndent()
+
+    @Test fun adChannelsOnlyFromSystemAppsAndKeepImportance() {
+        val system = setOf("com.android.thememanager", "com.xiaomi.market", "com.google.android.gms")
+        val found = AdChannels.parse(dump) { it in system }
+        assertEquals(listOf("mipush|com.android.thememanager|109044" to 3, "market_promotion" to 0), found.map { it.channelId to it.importance })
+        assertTrue(found[1].muted && found[0].isPush)
+    }
+
+    @Test fun headsUpIsNotAnAd() = assertTrue(!AdChannels.looksLikeAd("ig_heads_up_comments", "Com..."))
+
+    @Test fun scanScriptIsConstant() = assertEquals(listOf("sh", "-c"), AdChannels.scan().arguments.take(2))
+
+    @Test fun shortcutsAreWellFormed() {
+        val pkg = Regex("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+")
+        assertTrue(AdShortcuts.all.all { s -> s.packageName.matches(pkg) && s.components.all { it.startsWith(s.packageName + "/") } })
+    }
 }
