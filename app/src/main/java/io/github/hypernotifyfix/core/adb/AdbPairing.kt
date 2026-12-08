@@ -2,7 +2,6 @@ package io.github.hypernotifyfix.core.adb
 
 import android.net.ssl.SSLSockets
 import android.os.Build
-import androidx.annotation.RequiresApi
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.IOException
@@ -31,7 +30,6 @@ internal object PairingNative {
  * The TLS keying material comes from the public [SSLSockets.exportKeyingMaterial] (API 29+), so no
  * hidden Conscrypt API is needed.
  */
-@RequiresApi(Build.VERSION_CODES.R)
 object AdbPairing {
     private const val HEADER_VERSION: Byte = 1
     private const val TYPE_SPAKE2: Byte = 0
