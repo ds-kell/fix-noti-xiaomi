@@ -152,13 +152,16 @@ class ToolkitViewModel(private val container: AppContainer) : ViewModel() {
         val refused = mutableSetOf<String>()
         var reason: String? = null
         for (pkg in targets) {
-            val result = runCatching { container.executor.execute(if (remove) ToolkitCommands.remove(pkg) else ToolkitCommands.restore(pkg)) }.getOrNull()
+            var result = runCatching { container.executor.execute(if (remove) ToolkitCommands.remove(pkg) else ToolkitCommands.restore(pkg)) }.getOrNull()
+            // HyperOS 4 / Android 17: `pm` refuses system apps for non-root; go through PackageInstaller instead.
+            if (remove && result != null && ToolkitCommands.isRomRefusal("${result.stdout}\n${result.stderr}"))
+                result = runCatching { container.executor.execute(ToolkitCommands.removeSystem(context.applicationInfo.sourceDir, pkg)) }.getOrNull() ?: result
             val installedNow = runCatching { pm.getApplicationInfo(pkg, PackageManager.MATCH_UNINSTALLED_PACKAGES).flags and ApplicationInfo.FLAG_INSTALLED != 0 }.getOrDefault(false)
             if (result?.successful == true && installedNow != remove) { ok++; continue }
             failed += DebloatCatalog.byPackage[pkg]?.label?.toString() ?: pkg
             val output = result?.let { "${it.stdout}\n${it.stderr}" }.orEmpty()
-            if (remove && ToolkitCommands.isRomRefusal(output)) refused += pkg
-            else if (reason == null) reason = output.lineSequence().map(String::trim).firstOrNull { it.isNotEmpty() }
+            if (remove && result?.commandId == "debloat.remove_system" && output.contains("Failure [")) refused += pkg
+            if (reason == null) reason = output.lineSequence().map(String::trim).firstOrNull { it.isNotEmpty() }
                 ?: if (result == null) t("mất kết nối quyền shell", "lost shell access") else null
         }
         if (remove) setBlocked(blocked() + refused) else setBlocked(blocked() - targets.toSet())
@@ -166,8 +169,8 @@ class ToolkitViewModel(private val container: AppContainer) : ViewModel() {
         val message = when {
             failed.isEmpty() -> t("$verb $ok app", "$verb $ok apps")
             refused.size == failed.size -> t(
-                "HyperOS trên máy này không cho gỡ ${refused.size} app hệ thống qua quyền shell (cần root). Đã đánh dấu khoá trong danh sách.",
-                "This phone's HyperOS does not let shell access remove ${refused.size} system apps (needs root). They are now marked as locked.")
+                "HyperOS từ chối gỡ ${refused.size} app (${reason ?: "?"}). Đã đánh dấu khoá trong danh sách.",
+                "HyperOS refused to remove ${refused.size} apps (${reason ?: "?"}). They are now marked as locked.")
             else -> t("$verb $ok app; lỗi: ${failed.joinToString()}", "$verb $ok apps; failed: ${failed.joinToString()}") + (reason?.let { " ($it)" } ?: "")
         }
         mutable.update { it.copy(busy = false, debloat = readDebloat(), message = message) }
@@ -241,7 +244,7 @@ class ToolkitViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     private companion object {
-        const val BLOCKED = "blocked"
+        const val BLOCKED = "blocked_v2"
         const val BLOCKED_BUILD = "blocked_build"
     }
 

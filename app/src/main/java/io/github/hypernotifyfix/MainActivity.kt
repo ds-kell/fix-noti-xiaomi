@@ -129,10 +129,10 @@ private fun HyperNotifyApp(vm: MainViewModel, toolkit: ToolkitViewModel, contain
     LaunchedEffect(toolkitState.message) {
         toolkitState.message?.let { message -> snackbarHostState.showSnackbar(message); toolkit.clearMessage() }
     }
-    // Tab ids stay stable for GuideTab: 1, 2 and 3 are the three pages of "Thông báo".
+    // Tab ids stay stable for GuideTab: 1, 2 and 3 are the three pages of "Chạy nền".
     val destinations = listOf(
         Destination(0, t("Trang chủ", "Home"), Icons.Outlined.Home, Icons.Filled.Home),
-        Destination(1, t("Thông báo", "Notifications"), Icons.Outlined.NotificationsActive, Icons.Filled.NotificationsActive),
+        Destination(1, t("Chạy nền", "Background"), Icons.Outlined.Bolt, Icons.Filled.Bolt),
         Destination(5, t("Công cụ", "Tools"), Icons.Outlined.Handyman, Icons.Filled.Handyman),
         Destination(4, t("Cài đặt", "Settings"), Icons.Outlined.Settings, Icons.Filled.Settings)
     )
@@ -359,7 +359,7 @@ private fun ScrollAwareBar(bar: (@Composable () -> Unit)?, content: @Composable 
 
 private val BarSpace = 96.dp
 
-/** "Thông báo": 1 pick apps → 2 check & apply → 3 history, as tabs at the top. [page] is 1, 2 or 3. */
+/** "Chạy nền" (fix late notifications): 1 pick apps → 2 check & apply → 3 history, as tabs at the top. [page] is 1, 2 or 3. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun NotificationsScreen(page: Int, onPage: (Int) -> Unit, state: UiState, vm: MainViewModel, query: String, onQuery: (String) -> Unit, iconFor: (String) -> Drawable?) = Column(Modifier.fillMaxSize()) {
@@ -845,7 +845,7 @@ private fun MaintenanceCard(state: UiState, vm: MainViewModel) = ElevatedCard(co
             Icon(if (healthy) Icons.Filled.VerifiedUser else Icons.Outlined.BuildCircle, null, tint = if (healthy) Mint else Amber)
             Column(Modifier.weight(1f)) {
                 Text(t("Tự phục hồi whitelist MILLET", "MILLET whitelist self-repair"), fontWeight = FontWeight.Bold)
-                Text(if (state.helperInstalled) t("MILLET helper đã cài — hoạt động không cần Shizuku", "MILLET helper installed — works without Shizuku") else t("Chưa có helper: Android chặn app targetSdk mới ghi khóa MILLET", "No helper yet: Android blocks apps with a new targetSdk from writing the MILLET keys"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (state.helperInstalled) t("MILLET helper đã cài, tự chạy không cần quyền shell", "MILLET helper installed, runs without shell access") else t("Chưa có helper: Android chặn app targetSdk mới ghi khóa MILLET", "No helper yet: Android blocks apps with a new targetSdk from writing the MILLET keys"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         Text(t("Đang bảo vệ ${state.maintenancePackages} package cùng Play Store và HyperOS Toolkit. Helper theo dõi thay đổi của MILLET và ghi lại ngay khi HyperOS xóa, kể cả sau khi khởi động lại.", "Protecting ${state.maintenancePackages} packages plus Play Store and HyperOS Toolkit. The helper watches MILLET and writes the apps back as soon as HyperOS removes them, including after reboots."), style = MaterialTheme.typography.bodySmall)
@@ -856,11 +856,10 @@ private fun MaintenanceCard(state: UiState, vm: MainViewModel) = ElevatedCard(co
             Detail(t("Tự sửa lần gần nhất", "Last self-repair"), formatTime(helper.autoRepairAt))
         }
         state.maintenanceStatus?.let { Text(t("Lần gần nhất: $it", "Last: $it"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (!state.helperInstalled || state.helperNeedsUpdate) Button(vm::installHelper, Modifier.weight(1f), enabled = state.uid == 2000 && !state.operationInProgress) { Text(if (state.helperNeedsUpdate) t("Cập nhật helper", "Update helper") else t("Cài helper", "Install helper")) }
-            OutlinedButton(vm::reapplyMaintenance, Modifier.weight(1f)) { Text(t("Kiểm tra và áp dụng", "Check and apply")) }
-        }
-        if (!state.helperInstalled && state.uid != 2000) Text(t("Cài helper cần Shizuku một lần. Sau đó helper tự chạy mà không cần Shizuku.", "Installing the helper needs Shizuku once. After that it runs without Shizuku."), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        // One button per row: side by side, the Vietnamese labels wrapped and broke the layout.
+        if (!state.helperInstalled || state.helperNeedsUpdate) Button(vm::installHelper, Modifier.fillMaxWidth(), enabled = state.uid == 2000 && !state.operationInProgress) { Text(if (state.helperNeedsUpdate) t("Cập nhật helper", "Update helper") else t("Cài helper", "Install helper"), maxLines = 1) }
+        OutlinedButton(vm::reapplyMaintenance, Modifier.fillMaxWidth()) { Text(t("Kiểm tra và áp dụng", "Check and apply"), maxLines = 1) }
+        if (!state.helperInstalled && state.uid != 2000) Text(t("Cài helper cần quyền shell một lần. Sau đó helper tự chạy mà không cần nó.", "Installing the helper needs shell access once. After that it runs on its own."), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (!state.helperInstalled && !state.maintenanceCanWrite) TextButton(vm::requestMaintenancePermission, Modifier.fillMaxWidth()) { Text(t("Cấp quyền sửa cài đặt cho HyperOS Toolkit", "Let HyperOS Toolkit modify settings")) }
         if (state.helperInstalled) TextButton(vm::uninstallHelper, Modifier.fillMaxWidth(), enabled = state.uid == 2000 && !state.operationInProgress) { Text(t("Gỡ MILLET helper", "Remove MILLET helper")) }
     }

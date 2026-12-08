@@ -50,7 +50,7 @@ private fun guideSteps(state: UiState) = listOf(
     GuideStep(
         Icons.Outlined.Apps, t("2. Chọn ứng dụng bị trễ thông báo", "2. Pick the apps with late notifications"), t("Ví dụ Messenger, Zalo, Gmail, ngân hàng", "For example Messenger, Zalo, Gmail, banking"),
         listOf(
-            t("Vào tab Thông báo → Chọn app, tìm và chọn những app hay nhận thông báo chậm (hoặc dùng «Chọn nhanh»).", "In Notifications → Apps, find and select the apps whose notifications arrive late (or use \"Quick pick\")."),
+            t("Vào tab Chạy nền → Chọn app, tìm và chọn những app hay nhận thông báo chậm (hoặc dùng «Chọn nhanh»).", "In Background → Apps, find and select the apps whose notifications arrive late (or use \"Quick pick\")."),
             t("Google Play services và Google Services Framework luôn được kiểm tra kèm, vì mọi thông báo FCM đều đi qua chúng.", "Google Play services and Google Services Framework are always checked too, because every FCM notification goes through them."),
             t("Danh sách đã chọn cũng là danh sách được bảo vệ tự động sau khi khởi động lại.", "The selected apps are also the ones protected automatically after reboots.")
         ),
@@ -70,8 +70,8 @@ private fun guideSteps(state: UiState) = listOf(
         Icons.Outlined.Backup, t("4. Áp dụng và khôi phục", "4. Apply and restore"), t("Mọi thay đổi đều được sao lưu và đọc lại để xác minh", "Every change is backed up and read back to verify"),
         listOf(
             t("Không có nút sao lưu riêng: bấm “Áp dụng thật” là app tự sao lưu trạng thái gốc rồi mới ghi, sau đó đọc lại từng thay đổi. Nếu một mục không khớp, các mục trước đó được hoàn tác.", "There is no separate backup button: “Apply for real” backs up the original state before writing, then reads back every change. If one item does not match, the earlier ones are undone."),
-            t("Mỗi lần áp dụng thành một phiên trong Thông báo → Lịch sử; bấm “Khôi phục” để trả đúng trạng thái trước phiên đó.", "Each apply becomes a session in Notifications → History; tap “Restore” to return to the exact state before that session."),
-            t("Trong Thông báo → Chọn app → Đã tối ưu, bấm “Khôi phục” cạnh từng app để trả app đó về cài đặt gốc và bỏ chọn nó.", "In Notifications → Apps → Optimized, tap “Restore” next to an app to return it to its original settings and deselect it."),
+            t("Mỗi lần áp dụng thành một phiên trong Chạy nền → Lịch sử; bấm “Khôi phục” để trả đúng trạng thái trước phiên đó.", "Each apply becomes a session in Background → History; tap “Restore” to return to the exact state before that session."),
+            t("Trong Chạy nền → Chọn app → Đã tối ưu, bấm “Khôi phục” cạnh từng app để trả app đó về cài đặt gốc và bỏ chọn nó.", "In Background → Apps → Optimized, tap “Restore” next to an app to return it to its original settings and deselect it."),
             t("App đã tối ưu sẵn từ trước (ví dụ sau khi gỡ và cài lại HyperOS Toolkit) không có bản sao lưu: “Khôi phục” sẽ đưa app về mặc định Android.", "Apps optimized earlier (for example before reinstalling HyperOS Toolkit) have no backup: “Restore” resets them to Android defaults.")
         ),
         done = state.allOptimized.isNotEmpty(), action = t("Mở Lịch sử", "Open History") to GuideTab.HISTORY
@@ -129,7 +129,7 @@ private fun guideSteps(state: UiState) = listOf(
         listOf(
             t("Có bảo đảm thông báo đến tức thì không? Không. Còn phụ thuộc máy chủ gửi, độ ưu tiên FCM, mạng và cách ROM xử lý.", "Are instant notifications guaranteed? No. They also depend on the sender's server, FCM priority, the network and the ROM."),
             t("Sau khi cập nhật HyperOS cần làm gì? Mở app và chạy kiểm tra lại; bằng chứng tự sửa của helper được đặt lại cho bản ROM mới.", "What to do after a HyperOS update? Open the app and run the check again; the helper's self-repair evidence is reset for the new ROM."),
-            t("Gỡ HyperOS Toolkit có trả lại cài đặt cũ không? Không, và bản sao lưu cũng mất theo app. Hãy khôi phục toàn bộ trong Thông báo → Chọn app và gỡ helper trước khi gỡ app. Cập nhật (cài đè) thì giữ nguyên.", "Does uninstalling HyperOS Toolkit restore the old settings? No, and the backups go with the app. Restore everything in Notifications → Apps and remove the helper before uninstalling. Updating (installing over it) keeps everything."),
+            t("Gỡ HyperOS Toolkit có trả lại cài đặt cũ không? Không, và bản sao lưu cũng mất theo app. Hãy khôi phục toàn bộ trong Chạy nền → Chọn app và gỡ helper trước khi gỡ app. Cập nhật (cài đè) thì giữ nguyên.", "Does uninstalling HyperOS Toolkit restore the old settings? No, and the backups go with the app. Restore everything in Background → Apps and remove the helper before uninstalling. Updating (installing over it) keeps everything."),
             t("Có cần root không? Không. Shizuku chỉ cần cho các thao tác có quyền shell.", "Is root needed? No. Shizuku is only needed for actions that require shell access.")
         )
     ),

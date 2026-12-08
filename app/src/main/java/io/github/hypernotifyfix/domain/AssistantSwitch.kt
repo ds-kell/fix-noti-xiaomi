@@ -18,11 +18,15 @@ object AssistantSwitch {
     /** Steps whose failure means the switch did not happen; the rest are best effort. */
     val REQUIRED = setOf("assistant.role_add", "assistant.set_service", "assistant.power_key")
 
-    fun commands(target: AssistantCandidate, currentHolders: Set<String>, xiaoAiInstalled: Boolean, selfPackage: String): List<PrivilegedCommand> = buildList {
+    fun commands(target: AssistantCandidate, currentHolders: Set<String>, xiaoAiInstalled: Boolean, selfPackage: String, selfApk: String? = null): List<PrivilegedCommand> = buildList {
         fun cmd(step: String, vararg args: String) = add(PrivilegedCommand("assistant.$step", args.toList()))
         if (target.isXiaoAi) cmd("restore_xiaoai", "cmd", "package", "install-existing", XIAO_AI)
         // Before the role change: removing Xiao AI afterwards made the system clear `assistant` as well.
-        else if (xiaoAiInstalled) cmd("remove_xiaoai", "pm", "uninstall", "-k", "--user", "0", XIAO_AI)
+        else if (xiaoAiInstalled) {
+            cmd("remove_xiaoai", "pm", "uninstall", "-k", "--user", "0", XIAO_AI)
+            // HyperOS 4 `pm` refuses system apps for non-root; PackageInstaller still accepts (no-op once removed).
+            selfApk?.let { add(io.github.hypernotifyfix.toolkit.ToolkitCommands.removeSystem(it, XIAO_AI).copy(id = "assistant.remove_xiaoai_system")) }
+        }
         cmd("grant_mic", "pm", "grant", target.packageName, "android.permission.RECORD_AUDIO")
         // HyperOS blocks a background app from opening its assistant overlay ("Permission Denied Activity")
         // unless Xiaomi's "open new windows while running in the background" op is allowed; 10020 covers the lock screen.

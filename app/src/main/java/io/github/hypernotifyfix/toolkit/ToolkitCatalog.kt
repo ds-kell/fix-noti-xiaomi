@@ -187,6 +187,13 @@ object ToolkitCommands {
     fun isRomRefusal(output: String) = listOf("only root can delete system app", "Cannot disable system packages", "DELETE_FAILED_USER_RESTRICTED", "DELETE_FAILED_INTERNAL_ERROR")
         .any { output.contains(it, ignoreCase = true) }
 
+    /**
+     * Fallback when `pm` refuses: the PackageInstaller API with DELETE_SYSTEM_APP, run as the shell user
+     * from this app's own APK ([io.github.hypernotifyfix.core.shell.SystemUninstall]).
+     */
+    fun removeSystem(apkPath: String, packageName: String) = PrivilegedCommand("debloat.remove_system", listOf(
+        "app_process", "-Djava.class.path=${checkedApk(apkPath)}", "/system/bin", "io.github.hypernotifyfix.core.shell.SystemUninstall", checked(packageName), "0"), 30_000)
+
     fun restore(packageName: String) = PrivilegedCommand("debloat.restore", listOf("cmd", "package", "install-existing", checked(packageName)), 15_000)
 
     fun roleHolders(role: String) = PrivilegedCommand("role.get", listOf("cmd", "role", "get-role-holders", checkedRole(role)))
@@ -202,6 +209,7 @@ object ToolkitCommands {
     val BANK_SAFE_SETTINGS = listOf("adb_wifi_enabled", "adb_enabled", "development_settings_enabled")
     fun bankSafe() = PrivilegedCommand("banksafe.off", listOf("sh", "-c", BANK_SAFE_SETTINGS.joinToString("; ") { "settings put global $it 0" }), 10_000)
 
+    private fun checkedApk(path: String) = path.also { require(it.startsWith("/") && it.endsWith(".apk") && it.none { c -> c == '\'' || c == '\n' }) { "invalid apk path" } }
     private fun checked(packageName: String) = packageName.also { require(it.matches(PACKAGE)) { "invalid package" } }
     private fun checkedRole(role: String) = role.also { require(it == ROLE_HOME || it == ROLE_BROWSER) { "unsupported role" } }
 }

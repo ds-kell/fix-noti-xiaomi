@@ -380,7 +380,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         // 6. Power-key assistant back to Xiao AI (China ROMs; global ROMs keep their assistant).
         AssistantGuard.candidates(app).firstOrNull { it.isXiaoAi }?.let { xiaoAi ->
             val holders = AssistantSwitch.parseHolders(executor.execute(PrivilegedCommand("assistant.holders", listOf("cmd", "role", "get-role-holders", "android.app.role.ASSISTANT"))).stdout)
-            AssistantSwitch.commands(xiaoAi, holders, AssistantGuard.isInstalled(app, AssistantSwitch.XIAO_AI), app.packageName)
+            AssistantSwitch.commands(xiaoAi, holders, AssistantGuard.isInstalled(app, AssistantSwitch.XIAO_AI), app.packageName, app.applicationInfo.sourceDir)
                 .filterNot { it.id == "assistant.grant_guard" }
                 .forEach { if (!executor.execute(it).successful && it.id in AssistantSwitch.REQUIRED) failed += it.id }
             FactoryReset.assistantLeftovers(holders, xiaoAi.recognizer != null).forEach { exec(it) }
@@ -448,7 +448,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         }
         mutable.update { it.copy(operationInProgress = true, message = null) }
         val holders = AssistantSwitch.parseHolders(container.executor.execute(PrivilegedCommand("assistant.holders", listOf("cmd", "role", "get-role-holders", "android.app.role.ASSISTANT"))).stdout)
-        val failed = AssistantSwitch.commands(target, holders, AssistantGuard.isInstalled(app, AssistantSwitch.XIAO_AI), app.packageName)
+        val failed = AssistantSwitch.commands(target, holders, AssistantGuard.isInstalled(app, AssistantSwitch.XIAO_AI), app.packageName, app.applicationInfo.sourceDir)
             .filterNot { container.executor.execute(it).successful }.map { it.id }
         // The guard is on from here: it re-applies the choice after every reboot.
         if (AssistantGuard.isEnabled(app)) { AssistantGuard.watch(app); AssistantGuard.repair(app, "switch") }

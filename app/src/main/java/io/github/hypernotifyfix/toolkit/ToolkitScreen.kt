@@ -257,19 +257,19 @@ private fun AdsCard(state: ToolkitState, onScan: () -> Unit, onChannel: (AdChann
         Text(t("Kênh thông báo quảng cáo", "Promotional notification channels"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
         val channels = state.adChannels
         when {
-            channels == null -> Text(if (state.shizukuReady) t("Đang quét…", "Scanning…") else t("Cần Shizuku để quét kênh thông báo.", "Scanning channels needs Shizuku."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            channels == null -> Text(if (state.shizukuReady) t("Đang quét…", "Scanning…") else t("Cần quyền shell để quét kênh thông báo.", "Scanning channels needs shell access."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             channels.isEmpty() -> Text(t("Không thấy kênh quảng cáo nào trong app hệ thống.", "No promotional channels found in system apps."), style = MaterialTheme.typography.bodySmall, color = Mint)
             else -> {
                 val open = channels.count { !it.channel.muted }
-                Text(if (open == 0) t("Đã tắt hết ${channels.size} kênh.", "All ${channels.size} channels are off.") else t("Bấm «Tắt», gạt công tắc trên màn hình hiện ra rồi quay lại.", "Tap \"Turn off\", flip the switch on the screen that opens, then come back."), style = MaterialTheme.typography.bodySmall, color = if (open == 0) Mint else MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (open == 0) t("Đã tắt hết ${channels.size} kênh.", "All ${channels.size} channels are off.") else t("Gạt công tắc: Android mở trang của kênh đó, tắt nó ở đó rồi quay lại.", "Flip a switch: Android opens that channel's page; turn it off there and come back."), style = MaterialTheme.typography.bodySmall, color = if (open == 0) Mint else MaterialTheme.colorScheme.onSurfaceVariant)
                 channels.forEach { item ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    // On = the promotional channel still posts. Apps can't change another app's channel, so the switch opens the system page.
+                    Row(Modifier.fillMaxWidth().clickable { onChannel(item) }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(item.appLabel, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                             Text(item.title, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                         }
-                        if (item.channel.muted) Text(t("Đã tắt", "Off"), color = Mint, fontWeight = FontWeight.SemiBold)
-                        else TextButton({ onChannel(item) }) { Text(t("Tắt", "Turn off")) }
+                        Switch(checked = !item.channel.muted, onCheckedChange = { onChannel(item) })
                     }
                 }
             }
@@ -284,7 +284,7 @@ private fun AdsCard(state: ToolkitState, onScan: () -> Unit, onChannel: (AdChann
                         Text(shortcut.title.toString(), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                         Text(shortcut.hint.toString(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Text(t("Mở", "Open"), color = Indigo, fontWeight = FontWeight.SemiBold)
+                    Icon(Icons.Outlined.ChevronRight, t("Mở", "Open"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
